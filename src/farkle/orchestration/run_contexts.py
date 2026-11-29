@@ -190,6 +190,15 @@ class RootPairRunContext:
             raise ValueError("Pair inputs have different producer Git identities")
         if first.config._game_profile_sha256 != second._game_profile_sha256:
             raise ValueError("Pair inputs have different scientific game profiles")
+        from farkle.simulation.strategies import StrategyGridOptions
+
+        def grid(cfg: AppConfig) -> StrategyGridOptions:
+            return StrategyGridOptions.from_inputs(
+                **{f.name: getattr(cfg.sim, f.name) for f in fields(StrategyGridOptions)}
+            )
+
+        if grid(first.config) != grid(second):
+            raise ValueError("Pair inputs have different strategy grids")
         pair_base._code_identity = first.config._code_identity
         pair_base._game_profile_sha256 = first.config._game_profile_sha256
         pair_base.set_resource_limiter_mode(first.config.resource_limiter_mode)

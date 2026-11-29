@@ -30,8 +30,8 @@ def test_curate_publishes_and_backfills_row_sidecars_without_recopying(tmp_path:
     cfg.ingest.n_jobs = 1
     assign_config_sha(cfg)
     strategies = (
-        ThresholdStrategy(score_threshold=0, dice_threshold=6, strategy_id=11),
-        ThresholdStrategy(score_threshold=0, dice_threshold=6, strategy_id=12),
+        ThresholdStrategy(score_threshold=0, dice_threshold=5, strategy_id=11),
+        ThresholdStrategy(score_threshold=0, dice_threshold=5, strategy_id=12),
     )
     row = _play_game(
         123,
@@ -90,9 +90,14 @@ def test_curate_publishes_and_backfills_row_sidecars_without_recopying(tmp_path:
         pa.field("root_seed", pa.string()),
         pa.array([str(cfg.sim.seed)], type=pa.string()),
     )
+    # Keep the intentionally corrupted pair from the previous case. Publish the
+    # incompatible schema into a vacant fixture path under the same coordinates.
+    raw = cfg.ingested_rows_raw(2)
+    raw.rename(tmp_path / "corrupted.parquet")
+    sidecar_path(raw).rename(tmp_path / "corrupted.parquet.sidecar.json")
     publish_v3_parquet(
         cfg,
-        cfg.ingested_rows_raw(2),
+        raw,
         incompatible,
         stage_key="ingest",
         producer="ingest",

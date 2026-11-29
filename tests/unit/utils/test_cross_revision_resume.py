@@ -57,7 +57,7 @@ def _run_fixture(folder: Path, invocation: str, producer_state: str) -> None:
     cfg.batching.target_batches = 2
     cfg.batching.min_shuffles_per_batch = 1
     cfg.sim.score_thresholds = [300, 500]
-    cfg.sim.dice_thresholds = [2]
+    cfg.sim.dice_thresholds = [2, 5] if invocation == "changed_grid" else [2, 4]
     cfg.sim.smart_five_opts = cfg.sim.smart_one_opts = [False]
     cfg.sim.consider_score_opts = cfg.sim.consider_dice_opts = [True]
     cfg.sim.auto_hot_dice_opts = cfg.sim.run_up_score_opts = [False]
@@ -145,7 +145,7 @@ def _run_fixture(folder: Path, invocation: str, producer_state: str) -> None:
                 invocation=(invocation, invocation_manifest),
             )
 
-        if invocation == "changed":
+        if invocation in ("changed", "changed_grid"):
             assert not compatible_producer(original.stage_identity, cfg._code_identity)
             assert not runner.simulation_is_complete(cfg, 2)
             row_dir = cfg.simulation_row_dir(2)
@@ -154,7 +154,8 @@ def _run_fixture(folder: Path, invocation: str, producer_state: str) -> None:
             assert shards
             raw_files = [file for shard in shards for file in (shard, sidecar_path(shard))]
             raw_before = [(sha256_file(p), p.stat().st_mtime_ns) for p in raw_files]
-            with pytest.raises(ArtifactMismatchError, match="belongs to different code"):
+            reason = "different configured grid" if invocation == "changed_grid" else "belongs to different code"
+            with pytest.raises(ArtifactMismatchError, match=reason):
                 runner.run_single_n(cfg, 2, roster)
             assert raw_before == [(sha256_file(p), p.stat().st_mtime_ns) for p in raw_files]
             assert before == [(sha256_file(p), p.stat().st_mtime_ns) for p in evidence]
@@ -357,6 +358,9 @@ def test_resume_after_documentation_commit(tmp_path: Path, producer_state: str) 
     invocations = ["first", "resume", "changed"]
     if producer_state == "clean":
         invocations.insert(2, "replay")
+        # The qualifying commit is still the documentation-only revision. Change only
+        # one active threshold while preserving the numeric IDs, cardinality and overlap.
+        invocations.insert(-1, "changed_grid")
     for invocation in invocations:
         if invocation == "resume":
             (checkout / "README.md").write_text("A documentation-only revision.\n")

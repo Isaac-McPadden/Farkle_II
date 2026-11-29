@@ -368,11 +368,11 @@ def test_tau_order_and_heldout_diagnostics(tmp_path: Path) -> None:
         cell_games_completed=10,
     )
     game_path = cfg.ingested_rows_curated(2)
-    _game_rows(game_path)
+    fixture_path = _game_rows(tmp_path / "diagnostic_games.parquet")
     publish_v3_parquet(
         cfg,
         game_path,
-        pq.read_table(game_path),
+        pq.read_table(fixture_path),
         stage_key="curate",
         producer="curate",
         operation="curate_game_rows",

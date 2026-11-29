@@ -68,7 +68,7 @@ def test_final_round_rule():
 
     # 1) two simple strategies …
     strats = [
-        ThresholdStrategy(score_threshold=100, dice_threshold=0),  # very aggressive
+        ThresholdStrategy(score_threshold=100, dice_threshold=1),  # very aggressive
         ThresholdStrategy(score_threshold=300, dice_threshold=2),
     ]
 

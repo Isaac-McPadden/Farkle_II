@@ -31,7 +31,7 @@ def _curated(tmp_path):
     cfg.ingest.n_jobs = cfg.analysis.n_jobs = 1
     assign_config_sha(cfg)
     strategies = tuple(
-        ThresholdStrategy(score_threshold=0, dice_threshold=6, strategy_id=i) for i in (11, 12)
+        ThresholdStrategy(score_threshold=0, dice_threshold=5, strategy_id=i) for i in (11, 12)
     )
     row = _play_game(
         123,

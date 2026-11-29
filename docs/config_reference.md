@@ -206,6 +206,49 @@ unique candidates; it does not introduce a new inferential selection rule.
 
 ## Simulation, analysis, and model settings
 
+### Production strategy roster
+
+The default active dice thresholds are **1, 2, 3, 4, and 5**. A dice criterion is
+satisfied when the number of dice available for the next roll is at or below
+its threshold. Hot dice immediately reset that count to six. Active score
+thresholds range from **200 through 1,350 points** in steps of 50. A disabled
+dice criterion stores `-1`. A disabled score criterion stores one below the
+smallest configured score threshold (199 in production).
+
+| Production criteria | Strategies |
+| --- | ---: |
+| Score and dice | 4,800 |
+| Score alone | 288 |
+| Dice alone | 60 |
+| Neither | 12 |
+
+Each active dice threshold appears 972 times, with 300 inactive dice criteria.
+Each active score threshold appears 212 times, with 72 inactive score criteria.
+All 5,160 strategies can bank on their first ordinary turn. For example, five
+twos and a three score 2,000 points with one die left. This meets the entry
+requirement and every active criterion. The frequency of banking depends on play.
+
+Numeric IDs identify entries in the authenticated roster for that experiment.
+The historical production grid used active dice thresholds 0 through 4. Read
+historical settings from the original authenticated strategy manifest. Older
+custom grids could store one below their own minimum as the inactive dice
+value. The consideration flag determines whether that value affects play. At the
+same numeric ID, 300 definitions retain their settings and 4,860 change.
+Across IDs, 4,188 behavioral tuples occur in both populations. Use the complete
+canonical settings for an explicitly requested cross-experiment comparison.
+Each experiment's observations describe play against its own opponent population
+and must be analyzed separately.
+
+The production profile disables both optional named stop-at families. For a
+base roster of size `N`, the plain strategies reserve IDs `N` through `N+3`
+and their heuristic variants reserve `N+4` through `N+7`, in the threshold
+order 350, 400, 450, 500. Enabling one family leaves the other family's IDs
+reserved. A named strategy retains its label even when a base strategy shares
+its behavioral settings. Earlier optional rosters with colliding IDs require
+their original evidence. An ambiguous ID alone cannot recover the lost label.
+
+### Execution settings
+
 `sim` owns `n_jobs`, process start method, checkpoint cadence, row/metric
 locations, and the strategy option grid. `analysis` owns root-analysis workers,
 optional RNG diagnostics, game-stat thresholds, rare-event settings, and the

@@ -34,7 +34,7 @@ from farkle.utils.telemetry import SupervisorHeartbeatRecorder, use_supervisor_r
 
 def _mini_strats(n: int = 6):
     """Return deterministic Strategy objects with distinct __str__()."""
-    return [ThresholdStrategy(50 + 50 * i, i % 3, True, True) for i in range(n)]
+    return [ThresholdStrategy(50 + 50 * i, 1 + i % 3, True, True) for i in range(n)]
 
 
 def fake_play_shuffle(task: rt.ShuffleTask | int) -> Counter[str]:
@@ -161,6 +161,27 @@ def test_resume_rejects_a_checkpoint_for_a_different_shuffle_count(
         run()
     assert checkpoint.read_bytes() == original
     assert cfg.num_shuffles == 1
+
+
+def test_direct_resume_refuses_changed_mapping_with_same_number_of_strategies(tmp_path):
+    first = [
+        ThresholdStrategy(strategy_id=0, dice_threshold=1),
+        ThresholdStrategy(strategy_id=1, dice_threshold=2),
+    ]
+    changed = [first[0], ThresholdStrategy(strategy_id=1, dice_threshold=5)]
+    path = tmp_path / "checkpoint.pkl"
+    run = partial(
+        rt.run_tournament,
+        config=rt.TournamentConfig(n_players=2, num_shuffles=1),
+        checkpoint_path=path,
+        n_jobs=1,
+    )
+    run(strategies=first)
+    before = path.read_bytes()
+    for resume in (True, False):
+        with pytest.raises(ValueError, match="strategy roster differs"):
+            run(strategies=changed, resume=resume)
+        assert path.read_bytes() == before
 
 
 def test_init_worker_rejects_bad_player_counts(monkeypatch) -> None:
@@ -364,7 +385,7 @@ def test_run_tournament_non_metrics_chunk_execution_and_corrupt_checkpoint(
     assert plan_payload["projected_runtime_seconds"] == pytest.approx(10 / 8)
 
     ckpt.write_bytes(pickle.dumps(123))
-    with pytest.raises(AttributeError):
+    with pytest.raises(ValueError, match="strategy roster differs or is missing"):
         rt.run_tournament(
             config=cfg,
             num_shuffles=cfg.num_shuffles,

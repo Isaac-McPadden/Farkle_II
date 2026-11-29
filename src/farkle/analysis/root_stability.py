@@ -62,6 +62,7 @@ from farkle.utils.partitioned_stage import (
     validate_final_manifest,
 )
 from farkle.utils.random import RandomPurpose, coordinate_rng
+from farkle.utils.scientific_reuse import require_common_strategy_roster
 from farkle.utils.stage_completion import stage_done_path, stage_is_up_to_date, write_stage_done
 from farkle.utils.strategy_ids import canonical_strategy_ids, require_strategy_id_field
 
@@ -1790,6 +1791,7 @@ def build_two_root_stability(
         raise ValueError(
             f"two-root inputs must cover every root/k cell; missing={missing}, extra={extra}"
         )
+    require_common_strategy_roster(cfg, (cell.path for cell in cells))
     cell_map = {(cell.root_seed, cell.k): cell for cell in cells}
     cfg.validate_resource_contract()
     policy = resolve_stage_parallel_policy("analysis", cfg.analysis, resources=cfg.resources)

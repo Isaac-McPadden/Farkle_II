@@ -36,6 +36,7 @@ from farkle.utils.partitioned_stage import (
 from farkle.utils.release_identity import CapturedV3Inputs, capture_v3_inputs
 from farkle.utils.schema_helpers import expected_schema_for
 from farkle.utils.scientific_invocation import stage_action
+from farkle.utils.scientific_reuse import require_common_strategy_roster
 from farkle.utils.source_snapshot import (
     AuthenticatedParquetSnapshot,
     parquet_snapshot_from_captured_inputs,
@@ -528,6 +529,7 @@ def run(cfg: AppConfig, *, force: bool = False) -> None:
     sources = _resolve_sources(cfg)
     player_counts = tuple(source.k for source in sources)
     source_paths = [source.parquet.artifact_path for source in sources]
+    require_common_strategy_roster(cfg, source_paths)
     units = _units(cfg, sources)
     outputs = [cfg.combine_stage_dir / unit.relative_output for unit in units]
     manifest = cfg.combined_manifest_path()

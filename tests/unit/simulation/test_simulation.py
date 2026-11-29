@@ -38,8 +38,8 @@ def test_size_and_grid_match():
 
 def test_play_helpers_consistency():
     # one always-stop, one always-roll (score_threshold huge)
-    s1 = ThresholdStrategy(score_threshold=0, dice_threshold=6, strategy_id=10)
-    s2 = ThresholdStrategy(score_threshold=10_000, dice_threshold=6, strategy_id=20)
+    s1 = ThresholdStrategy(score_threshold=0, dice_threshold=5, strategy_id=10)
+    s2 = ThresholdStrategy(score_threshold=10_000, dice_threshold=5, strategy_id=20)
 
     stats_dict = _play_game(seed=123, strategies=[s1, s2], target_score=1_000)
     gm = simulate_one_game(strategies=[s1, s2], target_score=1_000, seed=123)
@@ -104,8 +104,8 @@ def test_stop_at_strategies_opt_in_only():
 
 def test_parallel_simulation():
     """simulate_many_games uses multiprocessing when n_jobs > 1."""
-    s1 = ThresholdStrategy(score_threshold=0, dice_threshold=6)
-    s2 = ThresholdStrategy(score_threshold=0, dice_threshold=6)
+    s1 = ThresholdStrategy(score_threshold=0, dice_threshold=5)
+    s2 = ThresholdStrategy(score_threshold=0, dice_threshold=5)
     df = simulate_many_games(
         n_games=2,
         strategies=[s1, s2],
@@ -147,7 +147,7 @@ def test_play_game_checks_single_winner(monkeypatch):
 
     monkeypatch.setattr(FarkleGame, "play", fake_play, raising=True)
 
-    strat = [ThresholdStrategy(score_threshold=0, dice_threshold=6)] * 2
+    strat = [ThresholdStrategy(score_threshold=0, dice_threshold=5)] * 2
     with pytest.raises(ValueError):
         _play_game(seed=123, strategies=strat)
 
@@ -168,7 +168,7 @@ def test_experiment_size_with_explicit_pairs_and_errors():
 
 
 def test_simulate_many_games_from_seeds_matches():
-    strats = [ThresholdStrategy(score_threshold=100, dice_threshold=0)]
+    strats = [ThresholdStrategy(score_threshold=100, dice_threshold=1)]
     rng_seed = 42
     n_games = 5
     seeds = spawn_seeds(n_games, seed=rng_seed).tolist()
@@ -184,7 +184,7 @@ def test_simulate_many_games_from_seeds_matches():
 
 def test_simulate_many_games_deterministic_counts():
     strategies = [
-        ThresholdStrategy(score_threshold=0, dice_threshold=6),
+        ThresholdStrategy(score_threshold=0, dice_threshold=5),
         ThresholdStrategy(score_threshold=500, dice_threshold=3),
         ThresholdStrategy(score_threshold=1000, dice_threshold=2),
     ]
@@ -212,7 +212,7 @@ def test_generate_strategy_grid_appends_stop_at_metadata():
 
 
 def test_simulate_many_games_from_seeds_parallel():
-    strategies = [ThresholdStrategy(score_threshold=0, dice_threshold=6)] * 2
+    strategies = [ThresholdStrategy(score_threshold=0, dice_threshold=5)] * 2
     seeds = [1, 2, 3]
     df_parallel = simulate_many_games_from_seeds(seeds=seeds, strategies=strategies, n_jobs=2)
     assert len(df_parallel) == len(seeds)
@@ -220,8 +220,8 @@ def test_simulate_many_games_from_seeds_parallel():
 
 @pytest.mark.parametrize("helper", [simulate_many_games, simulate_many_games_from_seeds])
 def test_public_helpers_assign_deterministic_ids_without_mutating_inputs(helper):
-    repeated = ThresholdStrategy(score_threshold=0, dice_threshold=6)
-    equivalent = ThresholdStrategy(score_threshold=0, dice_threshold=6)
+    repeated = ThresholdStrategy(score_threshold=0, dice_threshold=5)
+    equivalent = ThresholdStrategy(score_threshold=0, dice_threshold=5)
     strategies = [repeated, repeated, equivalent]
     common = {"strategies": strategies, "target_score": 200, "n_jobs": 1}
 
@@ -240,7 +240,7 @@ def test_public_helpers_assign_deterministic_ids_without_mutating_inputs(helper)
 
 def test_public_helpers_preserve_provided_ids_and_avoid_them_for_local_ids():
     strategies = [
-        ThresholdStrategy(score_threshold=0, dice_threshold=6, strategy_id=1),
+        ThresholdStrategy(score_threshold=0, dice_threshold=5, strategy_id=1),
         ThresholdStrategy(score_threshold=500, dice_threshold=3),
         ThresholdStrategy(score_threshold=1000, dice_threshold=2, strategy_id=7),
     ]
@@ -253,7 +253,7 @@ def test_public_helpers_preserve_provided_ids_and_avoid_them_for_local_ids():
 
 def test_public_helpers_reject_duplicate_caller_provided_ids():
     strategies = [
-        ThresholdStrategy(score_threshold=0, dice_threshold=6, strategy_id=4),
+        ThresholdStrategy(score_threshold=0, dice_threshold=5, strategy_id=4),
         ThresholdStrategy(score_threshold=500, dice_threshold=3, strategy_id=4),
     ]
 
@@ -263,7 +263,7 @@ def test_public_helpers_reject_duplicate_caller_provided_ids():
 
 def test_serial_and_parallel_helpers_return_identical_rows_and_local_ids():
     strategies = [
-        ThresholdStrategy(score_threshold=0, dice_threshold=6),
+        ThresholdStrategy(score_threshold=0, dice_threshold=5),
         ThresholdStrategy(score_threshold=500, dice_threshold=3),
     ]
 

@@ -33,8 +33,8 @@ def test_clean_subprocess_uses_normal_numba_for_scoring_and_seeded_simulation(
         assert (score, used, single_fives, single_ones) == (350, 4, 1, 0)
 
         strategies = [
-            ThresholdStrategy(score_threshold=0, dice_threshold=6, strategy_id=1),
-            ThresholdStrategy(score_threshold=0, dice_threshold=6, strategy_id=2),
+            ThresholdStrategy(score_threshold=0, dice_threshold=5, strategy_id=1),
+            ThresholdStrategy(score_threshold=0, dice_threshold=5, strategy_id=2),
         ]
         provenance = {{
             "root_seed": 91,

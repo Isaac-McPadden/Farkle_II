@@ -39,7 +39,11 @@ from farkle.simulation.simulation import (
     generate_strategy_grid,
     simulation_rows_to_table,
 )
-from farkle.simulation.strategies import ThresholdStrategy
+from farkle.simulation.strategies import (
+    ThresholdStrategy,
+    build_strategy_manifest,
+    ordered_roster_digest,
+)
 from farkle.simulation.workload_planner import (
     TournamentWorkloadPlan,
     WorkloadCapExceeded,
@@ -109,9 +113,10 @@ class TournamentConfig:
     desired_sec_per_chunk: int = DESIRED_SEC_PER_CHUNK
     ckpt_every_sec: int = CKPT_EVERY_SEC
     progress_logging: ProgressLogConfig = field(default_factory=ProgressLogConfig)
-    n_strategies: int = 7_140  # overridden when strategies are provided
+    n_strategies: int = 5_160  # overridden when strategies are provided
     mp_start_method: str | None = None
     deterministic_batch_size: int = 30
+    _direct_roster_sha: str | None = field(default=None, init=False, repr=False)
 
     @property
     def games_per_shuffle(self) -> int:
@@ -589,6 +594,11 @@ def _run_chunk_metrics(
                     "outcome_schema_version": OUTCOME_SCHEMA_VERSION,
                     "tournament_method_version": TOURNAMENT_METHOD_VERSION,
                     "pid": getpid(),
+                    **(
+                        {"ordered_strategy_roster": _STATE.cfg._direct_roster_sha}
+                        if _STATE is not None and _STATE.cfg._direct_roster_sha is not None
+                        else {}
+                    ),
                     **(
                         {"game_profile_sha256": _STATE.game_profile.sha256}
                         if _STATE is not None and _STATE.game_profile is not None
@@ -1683,6 +1693,7 @@ def _publish_metric_block(
     sqs: dict[str, dict[int | str, float]],
     sidecar: ArtifactSidecar | None,
     oracle_game_profile: GameProfile | None,
+    direct_roster_sha: str | None = None,
 ) -> dict[str, Any] | None:
     """Publish the metric shard for one deterministic process block."""
     chunk_path = directory / f"metrics_{chunk_index:06d}.parquet"
@@ -1729,6 +1740,7 @@ def _publish_metric_block(
         manifest_extra={
             "path": chunk_path.name,
             "chunk_index": chunk_index,
+            **({"ordered_strategy_roster": direct_roster_sha} if direct_roster_sha else {}),
             "process_block_index": chunk_index,
             "root_seed": global_seed,
             "n_players": block_tasks[0].k,
@@ -1905,7 +1917,7 @@ def run_tournament(
     if max_in_flight_per_worker < 1:
         raise ValueError("max_in_flight_per_worker must be positive")
     if strategies is None:
-        strategies, _ = generate_strategy_grid()  # 7_140 strategies
+        strategies, _ = generate_strategy_grid()
     strategies = _prepare_public_helper_strategies(strategies)
 
     supplied = config if config is not None else TournamentConfig()
@@ -1941,6 +1953,43 @@ def run_tournament(
         checkpoint_meta["game_profile_sha256"] = oracle_game_profile.sha256
     if checkpoint_metadata:
         checkpoint_meta.update(checkpoint_metadata)
+    direct_checkpoint = None
+    if checkpoint_loader is None:
+        cfg._direct_roster_sha = ordered_roster_digest(
+            strategies, build_strategy_manifest(strategies)
+        )
+        checkpoint_meta["ordered_strategy_roster"] = cfg._direct_roster_sha
+        if ckpt_path.exists():
+            direct_checkpoint = _read_checkpoint(
+                ckpt_path, cfg=checkpoint_sidecar._cfg if checkpoint_sidecar else None
+            )
+            stored = (
+                direct_checkpoint.get("meta", {}) if isinstance(direct_checkpoint, Mapping) else {}
+            )
+            if (
+                not isinstance(stored, Mapping)
+                or stored.get("ordered_strategy_roster") != cfg._direct_roster_sha
+            ):
+                if (
+                    isinstance(stored, Mapping)
+                    and stored.get("rng_scheme_version", urandom.RNG_SCHEME_VERSION)
+                    != urandom.RNG_SCHEME_VERSION
+                ):
+                    raise ValueError(
+                        "Checkpoint RNG scheme is stale or unsupported; restart from a v2 output root"
+                    )
+                raise ValueError(f"Checkpoint strategy roster differs or is missing at {ckpt_path}")
+        for directory, name in (
+            (row_output_directory, "manifest.jsonl"),
+            (metric_chunk_directory, "metrics_manifest.jsonl"),
+        ):
+            if directory is not None and any(
+                record.get("ordered_strategy_roster") != cfg._direct_roster_sha
+                for record in iter_manifest(directory / name)
+            ):
+                raise ValueError(
+                    f"Shard strategy roster differs or is missing at {directory / name}"
+                )
     # Generate coverage receipts from the producer's reduced state.
     checkpoint_meta.pop("complete_aggregate", None)
     checkpoint_meta.pop("partial_aggregate", None)
@@ -2035,14 +2084,11 @@ def run_tournament(
 
     ckpt_path.parent.mkdir(parents=True, exist_ok=True)
     last_ckpt = time.perf_counter()
-    payload: dict[str, Any] | None = None
-    if resume:
-        if checkpoint_loader is not None:
-            payload = checkpoint_loader()
-        elif ckpt_path.exists():
-            payload = _read_checkpoint(
-                ckpt_path, cfg=checkpoint_sidecar._cfg if checkpoint_sidecar else None
-            )
+    payload = (
+        (checkpoint_loader() if checkpoint_loader is not None else direct_checkpoint)
+        if resume
+        else None
+    )
     if payload is not None:
         persisted_meta = payload.get("meta", {}) if isinstance(payload, Mapping) else {}
         if (
@@ -2610,6 +2656,7 @@ def run_tournament(
                             sqs=sqs,
                             sidecar=metric_chunk_sidecar,
                             oracle_game_profile=oracle_game_profile,
+                            direct_roster_sha=cfg._direct_roster_sha,
                         )
                     if metric_records is not None and metric_record is not None:
                         metric_records.append(metric_record)

@@ -135,8 +135,7 @@ def test_fast_config_keeps_pipeline_execution_mechanisms_and_principal_stages() 
         ),
         (
             "farkle_mega_config.yaml",
-            # Task 4 explicitly set the mega equivalence tolerance to 0.03.
-            "6201028d0793ed956b9564b4a3cf6c0a0c99f6a11d47e13aec53b20414aebcc0",
+            "d3a3021057fe242ccf1b0aea0cf2c8d16b4fd0b4172b13ad25907898cc8b3aa6",
             [2, 3, 4, 5, 6, 8, 10, 12],
         ),
     ],
@@ -158,6 +157,31 @@ def test_production_configs_retain_settings_under_schema_2_identity(
     assert cfg.batching.target_batches == 100
     assert cfg.batching.min_shuffles_per_batch == 30
     assert compute_config_sha(cfg) == expected_hash
+
+
+def test_mega_checksum_reconciles_to_the_previously_reviewed_profile() -> None:
+    cfg = load_app_config(CONFIG_DIR / "farkle_mega_config.yaml")
+    assert cfg.sim.seed == 106 and cfg.sim.seed_list == [106, 107]
+    assert cfg.analysis.rng_max_matchup_groups == 1_000_000
+    assert cfg.sim.dice_thresholds == [1, 2, 3, 4, 5]
+    assert cfg.sim.score_thresholds is None
+    assert not cfg.sim.include_stop_at and not cfg.sim.include_stop_at_heuristic
+    before_grid_change = replace(cfg, sim=replace(cfg.sim, dice_thresholds=None))
+    assert (
+        compute_config_sha(before_grid_change)
+        == "241e7fd5b817a72ad49b24d2f1cb7bb232f19be280aa782e8ede1da861bb4e77"
+    )
+    # Undo every hash-relevant field difference from commit 3905f24f. Its
+    # scratch path was also different, but is excluded from compute identity.
+    prior = replace(
+        cfg,
+        sim=replace(cfg.sim, seed=102, seed_list=[102, 103], dice_thresholds=None),
+        analysis=replace(cfg.analysis, rng_max_matchup_groups=100_000),
+    )
+    assert (
+        compute_config_sha(prior)
+        == "6201028d0793ed956b9564b4a3cf6c0a0c99f6a11d47e13aec53b20414aebcc0"
+    )
 
 
 def test_profile_labels_are_outside_statistical_compute_identity_but_bound_to_publishers() -> None:
@@ -234,7 +258,7 @@ def test_production_qualification_checks_actual_settings(setting: str, value: fl
 def test_fully_screened_small_grid_is_not_disqualified_by_its_size() -> None:
     cfg = AppConfig()
     cfg.sim.score_thresholds = [250]
-    cfg.sim.dice_thresholds = [0]
+    cfg.sim.dice_thresholds = [1]
     cfg.sim.smart_five_opts = [True]
     cfg.sim.smart_one_opts = [True]
     cfg.sim.consider_score_opts = [True]

@@ -41,6 +41,7 @@ from farkle.utils.release_identity import exact_direct_sources, is_v3_config
 from farkle.utils.schema_helpers import OUTCOME_SCHEMA_VERSION
 from farkle.utils.scientific_dependencies import stage_producer
 from farkle.utils.scientific_identity import require_input_roles
+from farkle.utils.scientific_reuse import require_common_strategy_roster
 from farkle.utils.stage_completion import stage_done_path, stage_is_up_to_date, write_stage_done
 from farkle.utils.strategy_ids import (
     canonical_strategy_id,
@@ -428,6 +429,7 @@ def build_percentile_contribution(
         )
     elif set(coordinates) != {(root, k) for root in roots for k in cfg.sim.n_players_list}:
         raise ValueError("TrueSkill rating cells do not cover configured root/k support")
+    require_common_strategy_roster(cfg, (cell.ratings_path for cell in cells))
     for cell in cells:
         _validate_published_rating(cfg, cell)
         producer = load_authenticated_sidecar(cell.ratings_path)

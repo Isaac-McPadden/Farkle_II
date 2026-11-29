@@ -21,18 +21,18 @@ import pyarrow as pa
 
 from farkle.game.engine import FarkleGame, FarklePlayer, TerminationStatus
 from farkle.simulation.strategies import (
+    STOP_AT_REGISTRY,
     STOP_AT_THRESHOLDS,
+    STRATEGY_TUPLE_FIELDS,
     StrategyGridOptions,
     ThresholdStrategy,
-    build_stop_at_strategy,
     build_strategy_encoder,
-    encode_strategy,
     iter_strategy_combos,
     strategy_tuple,
 )
 from farkle.utils.random import RNG_SCHEME_VERSION, RandomPurpose, coordinate_rng, spawn_seeds
 from farkle.utils.schema_helpers import OUTCOME_SCHEMA_VERSION, raw_simulation_schema_for
-from farkle.utils.strategy_ids import canonical_strategy_id
+from farkle.utils.strategy_ids import canonical_strategy_id, validate_dice_thresholds
 
 __all__: list[str] = [
     "generate_strategy_grid",
@@ -84,8 +84,7 @@ def generate_strategy_grid(
         same order as the metadata ``DataFrame`` returned as the second
         element.  The default grid consists of 5,160 strategies.
         When a threshold flag is disabled the corresponding threshold column
-        uses a sentinel value (one less than the minimum configured threshold)
-        to indicate that it is inactive.
+        uses -1 for inactive dice and one below the minimum for inactive score.
     """
 
     options = StrategyGridOptions.from_inputs(
@@ -169,54 +168,14 @@ def generate_strategy_grid(
     )
     meta["strategy_id"] = [encoder.encode_tuple(combo) for combo in combos]
 
-    stop_at_rows: list[list[object]] = []
-    stop_at_ids: list[int] = []
-    if include_stop_at:
-        stop_at_strats = [
-            build_stop_at_strategy(
-                threshold, inactive_dice_threshold=options.inactive_dice_threshold
-            )
-            for threshold in STOP_AT_THRESHOLDS
-        ]
-        for strat in stop_at_strats:
-            strat.strategy_id = encode_strategy(strat, encoder)
-            strategies.append(strat)
-            stop_at_rows.append(list(strategy_tuple(strat)))
-            stop_at_ids.append(strat.strategy_id)
-
-    if include_stop_at_heuristic:
-        stop_at_strats = [
-            build_stop_at_strategy(
-                threshold,
-                heuristic=True,
-                inactive_dice_threshold=options.inactive_dice_threshold,
-            )
-            for threshold in STOP_AT_THRESHOLDS
-        ]
-        for strat in stop_at_strats:
-            strat.strategy_id = encode_strategy(strat, encoder)
-            strategies.append(strat)
-            stop_at_rows.append(list(strategy_tuple(strat)))
-            stop_at_ids.append(strat.strategy_id)
-
-    if stop_at_rows:
-        stop_at_frame = pd.DataFrame(
-            stop_at_rows,
-            columns=[
-                "score_threshold",
-                "dice_threshold",
-                "smart_five",
-                "smart_one",
-                "consider_score",
-                "consider_dice",
-                "require_both",
-                "auto_hot_dice",
-                "run_up_score",
-                "favor_dice_or_score",
-            ],
-        )
-        stop_at_frame["strategy_id"] = stop_at_ids
-        meta = pd.concat([meta, stop_at_frame], ignore_index=True)
+    named = [STOP_AT_REGISTRY[label]() for label in encoder.named_labels.values()]
+    for strategy, sid in zip(named, encoder.named_labels, strict=True):
+        strategy.strategy_id = sid
+    if named:
+        strategies.extend(named)
+        named_meta = pd.DataFrame([strategy_tuple(s) for s in named], columns=STRATEGY_TUPLE_FIELDS)
+        named_meta["strategy_id"] = list(encoder.named_labels)
+        meta = pd.concat([meta, named_meta], ignore_index=True)
     meta["strategy_idx"] = meta.index
     return strategies, meta
 
@@ -240,7 +199,7 @@ def experiment_size(
     score_thresholds : Sequence[int] | None, optional
         Candidate turn-score thresholds. ``None`` falls back to ``range(200, 1400, 50)``.
     dice_thresholds : Sequence[int] | None, optional
-        Candidate dice thresholds. ``None`` falls back to ``range(0, 5)``.
+        Candidate dice thresholds. ``None`` falls back to ``range(1, 6)``.
     smart_five_and_one_options : Sequence[Sequence[bool]] | None, optional
         Explicit ``(smart_five, smart_one)`` pairs to allow. ``None`` permits all valid
         combinations with the implicit dependency that smart-one requires smart-five.
@@ -808,6 +767,9 @@ def simulate_one_game(
     GameMetrics
         Dataclass returned by :class:`~farkle.engine.FarkleGame.play`.
     """
+    for strategy in strategies:
+        if strategy.consider_dice:
+            validate_dice_thresholds((strategy.dice_threshold,))
     players = _make_players(strategies, seed)
     return FarkleGame(players, target_score=target_score).play()
 

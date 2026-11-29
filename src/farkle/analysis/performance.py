@@ -45,6 +45,7 @@ from farkle.utils.partitioned_stage import (
     run_partitioned_stage,
 )
 from farkle.utils.random import RandomPurpose, coordinate_rng
+from farkle.utils.scientific_reuse import require_common_strategy_roster
 from farkle.utils.stage_completion import stage_done_path, stage_is_up_to_date, write_stage_done
 from farkle.utils.stats import wilson_ci
 from farkle.utils.strategy_ids import canonical_strategy_ids, require_strategy_id_field
@@ -1355,6 +1356,7 @@ def build_canonical_performance(cfg: AppConfig, *, force: bool = False) -> Perfo
     missing = [path for path in sources if not path.exists()]
     if missing:
         raise FileNotFoundError(f"missing unconditional all-player batch metrics: {missing}")
+    require_common_strategy_roster(cfg, sources)
     by_k_paths = tuple(cfg.performance_by_k_path(k) for k in required_k)
     matrix_paths = tuple(cfg.performance_batch_matrix_path(k) for k in required_k)
     artifacts = PerformanceArtifacts(

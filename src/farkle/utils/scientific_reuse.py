@@ -10,6 +10,7 @@ from farkle.utils.authenticated_contract import (
     ArtifactMismatchError,
     CodeIdentity,
     StageIdentity,
+    load_authenticated_sidecar,
 )
 from farkle.utils.scientific_dependencies import stage_producer
 from farkle.utils.scientific_invocation import current, dependency_key
@@ -17,6 +18,39 @@ from farkle.utils.scientific_invocation import current, dependency_key
 
 def closure(stage: StageIdentity) -> dict[str, str]:
     return {k: v for k, v in stage.immutable_design_identities.items() if k.startswith("reuse_v1/")}
+
+
+def common_strategy_roster(stages: Iterable[StageIdentity]) -> str | None:
+    """Recover the ordered mapping shared by the roster-bearing scientific inputs."""
+    identities = {
+        roster
+        for stage in stages
+        if (roster := stage.immutable_design_identities.get("ordered_builtin_roster_v1"))
+    }
+    if len(identities) > 1:
+        raise ArtifactMismatchError(
+            "Scientific inputs have different strategy rosters or ID mappings"
+        )
+    return next(iter(identities), None)
+
+
+def require_common_strategy_roster(cfg: AppConfig, paths: Iterable[Path]) -> None:
+    """Compare population inputs before combining IDs or reusing a completed reduction."""
+    stages = [load_authenticated_sidecar(path).stage_identity for path in paths]
+    roster = common_strategy_roster(stages)
+    if roster is None and not cfg.strategy_manifest_root_path().exists():
+        return
+    from farkle.utils.frozen_h2h import validated_root_strategy_manifest
+
+    active = validated_root_strategy_manifest(cfg).stage_identity
+    key = "ordered_builtin_roster_v1"
+    if any(
+        stage.immutable_design_identities.get(key) != active.immutable_design_identities.get(key)
+        for stage in stages
+    ):
+        raise ArtifactMismatchError(
+            "Scientific input and active strategy manifest have different strategy rosters"
+        )
 
 
 def compatible_producer(stage: StageIdentity, code: CodeIdentity) -> bool:

@@ -16,6 +16,7 @@ from farkle.utils.artifacts import (
     write_json_artifact_atomic,
     write_parquet_artifact_atomic,
 )
+from farkle.utils.scientific_reuse import require_common_strategy_roster
 from farkle.utils.stage_completion import stage_done_path, stage_is_up_to_date, write_stage_done
 
 
@@ -97,6 +98,7 @@ def run(cfg: AppConfig, *, force: bool = False) -> None:
     missing = [path for path in sources if not path.exists()]
     if missing:
         raise FileNotFoundError(f"descriptive screening inputs are missing: {missing}")
+    require_common_strategy_roster(cfg, sources)
     output = cfg.screening_path()
     report = cfg.screening_path("descriptive_screening.json")
     done = stage_done_path(cfg.screening_stage_dir, "screening")

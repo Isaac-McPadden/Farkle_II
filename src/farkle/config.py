@@ -281,6 +281,12 @@ class SimConfig:
     include_stop_at: bool = False
     include_stop_at_heuristic: bool = False
 
+    def __post_init__(self) -> None:
+        if self.dice_thresholds is not None:
+            from farkle.utils.strategy_ids import validate_dice_thresholds
+
+            validate_dice_thresholds(self.dice_thresholds)
+
     def resolve_seed_list(self, expected_len: int) -> list[int]:
         """Resolve a seed list of ``expected_len`` from available seed settings."""
         if expected_len < 1:
@@ -1843,7 +1849,14 @@ def apply_dot_overrides(cfg: AppConfig, pairs: list[str]) -> AppConfig:
             typing_ns["StageLayout"] = stage_layout_cls
         type_hints = get_type_hints(type(section), globalns=typing_ns)
         annotation = type_hints.get(option)
-        new_value = _coerce(raw, current, annotation)
+        if section_name == "sim" and option == "dice_thresholds":
+            from farkle.utils.strategy_ids import validate_dice_thresholds
+
+            new_value = None if raw.strip().lower() == "none" else yaml.safe_load(raw)
+            if new_value is not None:
+                validate_dice_thresholds(new_value)
+        else:
+            new_value = _coerce(raw, current, annotation)
         setattr(section, option, new_value)
     return cfg
 

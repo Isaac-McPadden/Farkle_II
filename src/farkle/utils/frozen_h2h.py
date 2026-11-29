@@ -6,6 +6,7 @@ import hashlib
 import json
 import tempfile
 from collections.abc import Mapping, Sequence
+from dataclasses import fields
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,7 @@ import pandas as pd
 import pyarrow.parquet as pq
 
 from farkle.config import AppConfig
-from farkle.simulation.strategies import STRATEGY_TUPLE_FIELDS
+from farkle.simulation.strategies import STRATEGY_TUPLE_FIELDS, StrategyGridOptions
 from farkle.utils.artifact_contract import sha256_file, sidecar_path
 from farkle.utils.authenticated_contract import (
     ArtifactMismatchError,
@@ -22,6 +23,7 @@ from farkle.utils.authenticated_contract import (
     SourceArtifactIdentity,
     StageIdentity,
     derive_canonical_location,
+    identity_sha256,
     load_authenticated_completion,
     producer_code_identity,
     validate_authenticated_artifact_unbound,
@@ -125,6 +127,13 @@ def validated_root_strategy_manifest(cfg: AppConfig) -> AuthenticatedSidecar:
     )
     if metadata.method_contract.procedure != "publish_strategy_manifest":
         raise ArtifactMismatchError(f"Unexpected strategy manifest operation at {path}")
+    selected = metadata.stage_identity.stage_config.selected_config
+    keys = [f.name for f in fields(StrategyGridOptions)]
+    recorded = {k: selected[f"sim.{k}"] for k in keys}
+    if identity_sha256(recorded) != identity_sha256({k: getattr(cfg.sim, k) for k in keys}):
+        raise ArtifactMismatchError(
+            f"Strategy manifest at {path} belongs to a different configured grid"
+        )
     if not compatible_producer(metadata.stage_identity, producer_code_identity(cfg)):
         raise ArtifactMismatchError(
             f"Strategy manifest at {path} belongs to different code; use a new output root"
@@ -162,6 +171,13 @@ def authenticated_strategy_design(
                 validate_provenance=False,
             )
             origin = source.stage_identity.immutable_design_identities.get("publication_science_v1")
+            roster_key = "ordered_builtin_roster_v1"
+            if metadata.stage_identity.immutable_design_identities.get(
+                roster_key
+            ) != source.stage_identity.immutable_design_identities.get(roster_key):
+                raise ValueError(
+                    "Strategy mapping and frozen family have different strategy rosters"
+                )
             if origin is None or source.method_contract.procedure != "candidate_family_freeze":
                 raise ValueError(f"unclassified frozen family input at {member}")
             if not compatible_producer(source.stage_identity, producer_code_identity(cfg)):

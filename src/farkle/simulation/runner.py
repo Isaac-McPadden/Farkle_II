@@ -40,6 +40,10 @@ from farkle.simulation.strategies import (
     STRATEGY_MANIFEST_NAME,
     ThresholdStrategy,
     build_strategy_manifest,
+    ordered_roster_digest,
+)
+from farkle.simulation.strategies import (
+    strategy_manifest_digest as _strategy_manifest_digest,
 )
 from farkle.simulation.workload_planner import (
     TournamentWorkloadPlan,
@@ -522,6 +526,12 @@ def _publish_simulation_manifest_v3(
         member_dependencies.update(member)
         if reference_metadata is None:
             reference_metadata = metadata
+        elif metadata.stage_identity.immutable_design_identities.get(
+            "ordered_builtin_roster_v1"
+        ) != reference_metadata.stage_identity.immutable_design_identities.get(
+            "ordered_builtin_roster_v1"
+        ):
+            raise ValueError(f"Different strategy rosters among simulation shards: {source}")
         schema = metadata.artifact.arrow_schema
         if schema is None:
             raise ValueError(f"simulation shard is not Parquet: {source}")
@@ -584,6 +594,10 @@ def _publish_simulation_manifest_v3(
             f"expected {expected_entry_count}, found {len(entries)}"
         )
     expected_summary = compute_manifest_root(entries)
+    assert reference_metadata is not None
+    roster = reference_metadata.stage_identity.immutable_design_identities.get(
+        "ordered_builtin_roster_v1"
+    )
     expected_native_sha = hashlib.sha256()
     for record in ordered_records:
         expected_native_sha.update(canonical_json_bytes(record) + b"\n")
@@ -595,7 +609,8 @@ def _publish_simulation_manifest_v3(
             == inventory_science
             and existing.manifest_sha256 == expected_native_sha.hexdigest()
             and sha256_file(path) == existing.manifest_sha256
-            and reference_metadata is not None
+            and existing.stage_identity.immutable_design_identities.get("ordered_builtin_roster_v1")
+            == roster
             and compatible_producer(existing.stage_identity, code)
             and existing.stage_identity.stage_config
             == reference_metadata.stage_identity.stage_config
@@ -612,7 +627,10 @@ def _publish_simulation_manifest_v3(
         player_counts=[n_players],
         native_records=ordered_records,
         member_science=inventory_science,
-        member_dependencies=member_dependencies if members_portable else None,
+        member_dependencies={
+            **(member_dependencies if members_portable else {}),
+            **({"ordered_builtin_roster_v1": roster} if roster is not None else {}),
+        },
     )
 
 
@@ -774,19 +792,6 @@ def _resolve_per_n_output_dir(
 
     n_dir = cfg.results_root / f"{n_players}_players"
     return n_dir / out_path
-
-
-def _strategy_manifest_digest(manifest: pd.DataFrame) -> str:
-    """Compute a stable digest for the strategy manifest contents.
-
-    Args:
-        manifest: Strategy manifest frame to fingerprint.
-
-    Returns:
-        SHA-256 digest of the CSV-serialized manifest.
-    """
-    payload = manifest.to_csv(index=False).encode("utf-8")
-    return hashlib.sha256(payload).hexdigest()
 
 
 def _validate_manifest_matches(manifest: pd.DataFrame, path: Path, *, label: str) -> None:
@@ -1575,26 +1580,15 @@ def simulation_roster_manifest(
 
     if strategies is None:
         strategies, _, _ = _resolve_strategies(cfg, None)
+    manifest = build_strategy_manifest(strategies)
     ordered_roster = (
-        freshness_sha256(
-            {
-                "ordered_roster": [
-                    (
-                        type(s).__name__,
-                        s.strategy_id,
-                        s.heuristic if isinstance(s, StopAtStrategy) else None,
-                    )
-                    for s in strategies
-                ]
-            }
-        )
+        ordered_roster_digest(strategies, manifest)
         if all(
             type(s) in (ThresholdStrategy, StopAtStrategy) and s.strategy_id is not None
             for s in strategies
         )
         else None
     )
-    manifest = build_strategy_manifest(strategies)
     manifest_path = cfg.strategy_manifest_root_path()
     if manifest_path.exists() or sidecar_path(manifest_path).exists():
         from farkle.utils.frozen_h2h import validated_root_strategy_manifest

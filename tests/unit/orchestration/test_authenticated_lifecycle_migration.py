@@ -106,7 +106,7 @@ def test_simulation_completion_mutation_matrix(
         cfg,
         pa.table({"value": [1]}),
         strategies=(
-            ThresholdStrategy(score_threshold=0, dice_threshold=6, strategy_id=1),
+            ThresholdStrategy(score_threshold=0, dice_threshold=5, strategy_id=1),
             ThresholdStrategy(score_threshold=100, dice_threshold=5, strategy_id=2),
         ),
     )

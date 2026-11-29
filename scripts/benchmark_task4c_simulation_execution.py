@@ -123,7 +123,7 @@ def _fixture_config(
     cfg.sim.ckpt_every_sec = 5
     if not production_grid:
         cfg.sim.score_thresholds = [250]
-        cfg.sim.dice_thresholds = [0, 1]
+        cfg.sim.dice_thresholds = [1, 2]
     cfg.sim.smart_five_opts = [True]
     cfg.sim.smart_one_opts = [True]
     cfg.sim.consider_score_opts = [True]

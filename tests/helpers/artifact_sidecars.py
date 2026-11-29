@@ -177,8 +177,12 @@ def publish_v3_parquet(
 def publish_v3_strategy_manifest(
     cfg: AppConfig,
     strategies: tuple[ThresholdStrategy, ...],
+    *,
+    bind_ordered_roster: bool = False,
 ) -> Path:
     """Publish the canonical integer-ID strategy manifest for a test root."""
+
+    from farkle.simulation.strategies import ordered_roster_digest
 
     frame = build_strategy_manifest(strategies)
     if frame.empty:
@@ -201,6 +205,11 @@ def publish_v3_strategy_manifest(
         method_parameters={
             "tournament_method_version": TOURNAMENT_METHOD_VERSION,
             "outcome_schema_version": OUTCOME_SCHEMA_VERSION,
+            **(
+                {"ordered_builtin_roster_v1": ordered_roster_digest(strategies, frame)}
+                if bind_ordered_roster
+                else {}
+            ),
         },
     )
 

@@ -25,7 +25,7 @@ from farkle.utils.schema_helpers import OUTCOME_SCHEMA_VERSION
 
 def _strategies(count: int) -> list[ThresholdStrategy]:
     return [
-        ThresholdStrategy(score_threshold=0, dice_threshold=6, strategy_id=100 + seat)
+        ThresholdStrategy(score_threshold=0, dice_threshold=5, strategy_id=100 + seat)
         for seat in range(count)
     ]
 

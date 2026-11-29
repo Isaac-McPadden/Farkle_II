@@ -76,7 +76,9 @@ def write_fixture_contribution(
     write_parquet_artifact_atomic(table, path, sidecar=sidecar)
 
 
-def publish_fixture_family(cfg: AppConfig, candidates: list[int]) -> None:
+def publish_fixture_family(
+    cfg: AppConfig, candidates: list[int], *, sources: tuple[Path, ...] = ()
+) -> None:
     """Freeze a disposable family through the real contribution and publication contracts."""
     pair = len(cfg.sim.seed_list or [cfg.sim.seed]) == 2
     if pair:
@@ -94,6 +96,7 @@ def publish_fixture_family(cfg: AppConfig, candidates: list[int]) -> None:
         win,
         scope=ArtifactScope.CROSS_SEED if pair else ArtifactScope.ACROSS_K,
         operation="equal_k_mean",
+        sources=sources,
         seed_scope="root_pair_stability" if pair else "single_root",
     )
     ratings = pd.DataFrame(
@@ -110,6 +113,7 @@ def publish_fixture_family(cfg: AppConfig, candidates: list[int]) -> None:
         ratings,
         scope=ArtifactScope.ACROSS_K,
         operation="equal_root_k_percentile_mean",
+        sources=sources,
         seed_scope="both_roots_combined" if pair else "single_root",
     )
     cfg.screening.candidate_contribution_size = len(candidates)

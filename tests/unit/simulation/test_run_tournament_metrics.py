@@ -141,7 +141,16 @@ def _fake_play_one_shuffle(task: rt.ShuffleTask | int, *, collect_rows: bool = F
 
 
 def _mini_strategies(count: int = 6) -> list[ThresholdStrategy]:
-    return [ThresholdStrategy(40 + 5 * i, i % 3, True, True) for i in range(count)]
+    return [ThresholdStrategy(40 + 5 * i, 1 + i % 3, True, True) for i in range(count)]
+
+
+def _mini_roster_meta() -> dict[str, str]:
+    strategies = rt._prepare_public_helper_strategies(_mini_strategies())
+    return {
+        "ordered_strategy_roster": rt.ordered_roster_digest(
+            strategies, rt.build_strategy_manifest(strategies)
+        )
+    }
 
 
 def _install_serial_process_map(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -214,6 +223,7 @@ def _write_row_shard(row_dir: Path, seed: int) -> None:
     manifest.append_manifest_line(
         row_dir / "manifest.jsonl",
         {
+            **_mini_roster_meta(),
             "path": path.name,
             "rows": 1,
             "shuffle_index": seed,
@@ -241,6 +251,7 @@ def _write_metric_chunk(metrics_dir: Path, chunk_index: int, strategy: int) -> N
     manifest.append_manifest_line(
         metrics_dir / "metrics_manifest.jsonl",
         {
+            **_mini_roster_meta(),
             "path": path.name,
             "chunk_index": chunk_index,
             "n_players": 2,
@@ -548,6 +559,31 @@ def test_run_tournament_checkpoint_cadence(monkeypatch: pytest.MonkeyPatch, tmp_
     assert final_sums is not None and final_sq is not None
 
 
+@pytest.mark.parametrize("directory_key", ["row_output_directory", "metric_chunk_directory"])
+def test_direct_shard_only_recovery_requires_original_roster(tmp_path, directory_key):
+    directory = tmp_path / "shards"
+    first = [ThresholdStrategy(strategy_id=0), ThresholdStrategy(strategy_id=1, dice_threshold=1)]
+    changed = [first[0], ThresholdStrategy(strategy_id=1, dice_threshold=5)]
+
+    def run(roster, checkpoint):
+        rt.run_tournament(
+            config=rt.TournamentConfig(n_players=2, num_shuffles=1),
+            strategies=roster,
+            checkpoint_path=checkpoint,
+            n_jobs=1,
+            collect_metrics=True,
+            **{directory_key: directory},
+        )
+
+    run(first, tmp_path / "first.pkl")
+    evidence = {p: p.read_bytes() for p in directory.iterdir() if p.is_file()}
+    assert any(p.suffix == ".parquet" for p in evidence)
+    with pytest.raises(ValueError, match="Shard strategy roster differs"):
+        run(changed, tmp_path / "new.pkl")
+    assert not (tmp_path / "new.pkl").exists()
+    assert all(path.read_bytes() == original for path, original in evidence.items())
+
+
 def test_run_tournament_reuses_existing_metric_chunks(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
@@ -570,10 +606,10 @@ def test_run_tournament_reuses_existing_metric_chunks(
     pq.write_table(pa.Table.from_pylist(pre_rows), existing_chunk)
 
     checkpoint_path = tmp_path / "run" / "checkpoint.pkl"
-    rt._save_checkpoint(checkpoint_path, Counter({99: 1}), None, None)
+    rt._save_checkpoint(checkpoint_path, Counter({99: 1}), None, None, meta=_mini_roster_meta())
     manifest.append_manifest_line(
         metrics_dir / "metrics_manifest.jsonl",
-        {"path": existing_chunk.name, "chunk_index": 1, "n_players": 2},
+        {**_mini_roster_meta(), "path": existing_chunk.name, "chunk_index": 1, "n_players": 2},
         add_timestamp=False,
     )
 
@@ -724,7 +760,7 @@ def test_run_tournament_resume_preserves_original_chunk_boundaries(
     monkeypatch.setattr(rt.parallel, "process_map", fake_process_map)
 
     checkpoint_path = tmp_path / "checkpoint.pkl"
-    rt._save_checkpoint(checkpoint_path, Counter(), None, None)
+    rt._save_checkpoint(checkpoint_path, Counter(), None, None, meta=_mini_roster_meta())
 
     row_dir = tmp_path / "rows"
     for seed in (0, 2, 3):
@@ -760,7 +796,7 @@ def test_run_tournament_resume_recovers_win_totals_from_metric_chunks(
     monkeypatch.setattr(rt, "_measure_throughput", lambda sample_strategies: 2.0, raising=True)
 
     checkpoint_path = tmp_path / "checkpoint.pkl"
-    rt._save_checkpoint(checkpoint_path, Counter(), None, None)
+    rt._save_checkpoint(checkpoint_path, Counter(), None, None, meta=_mini_roster_meta())
 
     metrics_dir = tmp_path / "metrics"
     _write_metric_chunk(metrics_dir, chunk_index=1, strategy=0)
@@ -799,6 +835,7 @@ def test_run_tournament_metrics_resume_uses_metric_sq_sums_fallback(
     checkpoint_path.write_bytes(
         pickle.dumps(
             {
+                "meta": _mini_roster_meta(),
                 "win_totals": {"1": 2},
                 "metric_sums": metric_sums,
                 "metric_sq_sums": metric_sq_sums,
@@ -832,6 +869,7 @@ def test_run_tournament_metrics_corrupt_checkpoint_payload_raises(
     checkpoint_path.write_bytes(
         pickle.dumps(
             {
+                "meta": _mini_roster_meta(),
                 "win_totals": {"0": 1},
                 "metric_sums": ["bad"],
                 "metric_square_sums": {label: {"0": 1.0} for label in rt.METRIC_LABELS},

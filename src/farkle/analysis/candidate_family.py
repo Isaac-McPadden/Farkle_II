@@ -34,6 +34,7 @@ from farkle.utils.frozen_h2h import contribution_science
 from farkle.utils.release_identity import exact_direct_sources
 from farkle.utils.scientific_identity import require_input_roles
 from farkle.utils.scientific_invocation import stage_action
+from farkle.utils.scientific_reuse import require_common_strategy_roster
 from farkle.utils.stage_completion import (
     stage_done_path,
     stage_is_up_to_date,
@@ -500,6 +501,7 @@ def freeze_h2h_candidate_family(
     missing = [path for path in sources if not path.exists()]
     if missing:
         raise FileNotFoundError(f"canonical candidate contributions are missing: {missing}")
+    require_common_strategy_roster(cfg, sources)
     artifacts = CandidateFamilyArtifacts(
         membership=cfg.h2h_candidate_family_path(),
         manifest=cfg.h2h_candidate_family_manifest_path(),

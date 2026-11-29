@@ -34,7 +34,7 @@ def test_v3_config_and_strategy_manifest_use_accepted_identity(tmp_path: Path) -
     manifest = publish_v3_strategy_manifest(
         cfg,
         (
-            ThresholdStrategy(score_threshold=0, dice_threshold=6, strategy_id=3),
+            ThresholdStrategy(score_threshold=0, dice_threshold=5, strategy_id=3),
             ThresholdStrategy(score_threshold=100, dice_threshold=5, strategy_id=7),
         ),
     )
@@ -99,8 +99,8 @@ def test_v3_simulation_fixture_publishes_authenticated_control(tmp_path: Path) -
     cfg.sim.row_dir = Path("rows")
     assign_config_sha(cfg)
     strategies = (
-        ThresholdStrategy(score_threshold=0, dice_threshold=6, strategy_id=11),
-        ThresholdStrategy(score_threshold=0, dice_threshold=6, strategy_id=12),
+        ThresholdStrategy(score_threshold=0, dice_threshold=5, strategy_id=11),
+        ThresholdStrategy(score_threshold=0, dice_threshold=5, strategy_id=12),
     )
     row = dict(
         _play_game(

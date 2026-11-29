@@ -23,8 +23,8 @@ from farkle.utils.schema_helpers import raw_simulation_schema_for
 
 def _strategies() -> tuple[ThresholdStrategy, ...]:
     return (
-        ThresholdStrategy(score_threshold=0, dice_threshold=6, strategy_id=11),
-        ThresholdStrategy(score_threshold=0, dice_threshold=6, strategy_id=12),
+        ThresholdStrategy(score_threshold=0, dice_threshold=5, strategy_id=11),
+        ThresholdStrategy(score_threshold=0, dice_threshold=5, strategy_id=12),
     )
 
 

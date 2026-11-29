@@ -50,7 +50,7 @@ def fixed_rng(seq) -> np.random.Generator:
 def test_take_turn_success():
     seq = [6, 6, 6, 2, 3, 4]  # 3×6 = 600 pts, uses 3 dice, reroll 3 → decide() false ⇒ stop
     # must finish turn above 500 pts
-    strat = ThresholdStrategy(score_threshold=0, dice_threshold=6)  # stop after first roll
+    strat = ThresholdStrategy(score_threshold=0, dice_threshold=5)  # stop after first roll
     p = FarklePlayer("P", strat, rng=fixed_rng(seq))
     p.take_turn(target_score=10000)
     assert p.score == 600
@@ -61,7 +61,7 @@ def test_take_turn_success():
 
 
 def stop_after_one():
-    return ThresholdStrategy(score_threshold=100, dice_threshold=6, run_up_score=False)
+    return ThresholdStrategy(score_threshold=100, dice_threshold=5, run_up_score=False)
 
 
 def test_game_play_deterministic():
@@ -124,8 +124,8 @@ def test_auto_hot_dice_forces_roll():
     seq = [1, 1, 1, 5, 5, 5, 2, 2, 3, 3, 4, 6]  # 6 scoring + 6 busting dice
     rng = fixed_rng_2(seq)
 
-    strat_hot = ThresholdStrategy(score_threshold=0, dice_threshold=6, auto_hot_dice=True)
-    strat_cold = ThresholdStrategy(score_threshold=0, dice_threshold=6, auto_hot_dice=False)
+    strat_hot = ThresholdStrategy(score_threshold=0, dice_threshold=5, auto_hot_dice=True)
+    strat_cold = ThresholdStrategy(score_threshold=0, dice_threshold=5, auto_hot_dice=False)
 
     p_hot = FarklePlayer("H", strat_hot, rng=cast(np.random.Generator, rng))
     p_cold = FarklePlayer("C", strat_cold, rng=cast(np.random.Generator, rng))
@@ -169,7 +169,7 @@ class SeqGen2(RngProtocol):
 def test_final_round_override():
     # ---------- Player 1 triggers the final round ----------
     p1_rng = cast(np.random.Generator, SeqGen2([1, 1, 1, 2, 3, 4]))  # 300 pts
-    strat1 = ThresholdStrategy(score_threshold=0, dice_threshold=6)
+    strat1 = ThresholdStrategy(score_threshold=0, dice_threshold=5)
     p1 = FarklePlayer("P1", strat1, rng=cast(np.random.Generator, p1_rng))
     p1.score = 9_900  # so first turn pushes ≥10 000
     p1.has_scored = True

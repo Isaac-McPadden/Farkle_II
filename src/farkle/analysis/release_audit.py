@@ -904,6 +904,10 @@ def _manifest_member_dependencies(
             schema = artifact.arrow_schema
             if (
                 not closure(metadata.stage_identity)
+                or metadata.stage_identity.immutable_design_identities.get(
+                    "ordered_builtin_roster_v1"
+                )
+                != designs.get("ordered_builtin_roster_v1")
                 or metadata.stage_identity.stage_key != "simulation"
                 or metadata.method_contract.procedure != procedure
                 or path.parent != record.path.parent
@@ -1124,11 +1128,15 @@ def _audited_scientific_inputs(
 
     bindings: dict[str, str] = {}
     upstream = {}
+    rosters = set()
     for edge in meta.source_artifacts:
         source = by_sidecar[edge.sidecar_sha256].metadata
         if not isinstance(source, AuthenticatedSidecar) or not closure(source.stage_identity):
             raise ValueError(f"missing scientific input at {record.path}: {edge.logical_role}")
         upstream.update(closure(source.stage_identity))
+        rosters.add(
+            source.stage_identity.immutable_design_identities.get("ordered_builtin_roster_v1")
+        )
         bindings[edge.logical_role] = scientific_artifact_binding(source, code)
     for manifest_edge in meta.manifest_roots:
         manifest = by_sidecar[manifest_edge.sidecar_sha256].metadata
@@ -1138,6 +1146,7 @@ def _audited_scientific_inputs(
             raise ValueError(f"incomplete manifest source at {record.path}")
         upstream.update(closure(manifest.stage_identity))
         published = manifest.stage_identity.immutable_design_identities
+        rosters.add(published.get("ordered_builtin_roster_v1"))
         bindings[manifest_edge.logical_role] = identity_sha256(
             {
                 "producer": published["publication_science_v1"],
@@ -1145,6 +1154,10 @@ def _audited_scientific_inputs(
                 "members": published["manifest_members_v1"],
             }
         )
+    rosters.discard(None)
+    recorded = meta.stage_identity.immutable_design_identities.get("ordered_builtin_roster_v1")
+    if upstream and rosters != ({recorded} if recorded else set()):
+        raise ValueError(f"Inconsistent strategy roster provenance at {record.path}")
     return bindings, upstream
 
 

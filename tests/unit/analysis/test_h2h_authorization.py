@@ -44,7 +44,10 @@ def test_planning_requires_authenticated_mapping_before_publication(tmp_path, mo
     assert not cfg.h2h_cap_authorization_path().exists()
 
 
-def test_equal_candidate_ids_cannot_transfer_strategy_authorization(tmp_path, monkeypatch):
+@pytest.mark.parametrize("only_opponent_changes", [False, True])
+def test_equal_candidate_ids_cannot_transfer_strategy_authorization(
+    tmp_path, monkeypatch, only_opponent_changes
+):
     from tests.helpers.artifact_sidecars import (
         clean_test_code_identity,
         publish_v3_strategy_manifest,
@@ -62,12 +65,23 @@ def test_equal_candidate_ids_cannot_transfer_strategy_authorization(tmp_path, mo
         publish_fixture_family(cfg, [1, 2])
         publish_v3_strategy_manifest(
             cfg,
-            tuple(ThresholdStrategy(score_threshold=threshold, strategy_id=sid) for sid in (1, 2)),
+            tuple(
+                ThresholdStrategy(
+                    score_threshold=300 if only_opponent_changes and sid in (1, 2) else threshold,
+                    strategy_id=sid,
+                )
+                for sid in (1, 2, 3)
+            ),
         )
         schedule.plan_h2h_schedule(cfg)
         plans.append(json.loads(cfg.h2h_power_plan_path().read_bytes()))
     assert plans[0]["family_hash"] == plans[1]["family_hash"]
     assert plans[0]["schedule_hash"] != plans[1]["schedule_hash"]
+    if only_opponent_changes:
+        assert (
+            plans[0]["frozen_design"]["strategy_mapping"]
+            == plans[1]["frozen_design"]["strategy_mapping"]
+        )
     with (
         consent.cap_authorization_policy(override=consent.authorization_token(plans[0])),
         pytest.raises(consent.H2HAuthorizationRequired, match="override_mismatch"),
@@ -89,6 +103,45 @@ def test_equal_candidate_ids_cannot_transfer_strategy_authorization(tmp_path, mo
     with pytest.raises(RuntimeError, match="frozen source|frozen H2H"):
         schedule.execute_h2h_schedule(cfg)
     assert cfg.h2h_cap_authorization_path().read_bytes() == frozen
+
+
+def test_frozen_family_refuses_one_contribution_from_a_different_grid(tmp_path):
+    from tests.helpers.artifact_sidecars import (
+        clean_test_code_identity,
+        publish_v3_strategy_manifest,
+    )
+
+    from farkle.analysis.candidate_family import freeze_h2h_candidate_family
+    from farkle.simulation.strategies import ThresholdStrategy
+    from farkle.utils.authenticated_contract import ArtifactMismatchError
+
+    designs = []
+    for threshold in (2, 5):
+        cfg = _cfg(tmp_path / str(threshold))
+        cfg._code_identity = clean_test_code_identity()
+        roster = (
+            ThresholdStrategy(strategy_id=1),
+            ThresholdStrategy(strategy_id=2, dice_threshold=threshold),
+        )
+        manifest = publish_v3_strategy_manifest(cfg, roster, bind_ordered_roster=True)
+        publish_fixture_family(cfg, [1, 2], sources=(manifest,))
+        designs.append(cfg)
+    first, second = designs
+    membership = first.h2h_candidate_family_path()
+    before = {
+        p: p.read_bytes()
+        for p in (
+            membership,
+            sidecar_path(membership),
+            first.h2h_candidate_family_manifest_path(),
+            first.strategy_manifest_root_path(),
+        )
+    }
+    with pytest.raises(ArtifactMismatchError, match="different strategy rosters"):
+        freeze_h2h_candidate_family(
+            first, trueskill_path=second.trueskill_candidate_contribution_path(), force=True
+        )
+    assert all(p.read_bytes() == value for p, value in before.items())
 
 
 def test_mixed_release_audit_checks_terminal_blocks_and_original_consent(tmp_path, monkeypatch):

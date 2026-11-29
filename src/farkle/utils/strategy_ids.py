@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from numbers import Integral
 from typing import Final
 
@@ -12,6 +13,24 @@ STRATEGY_ID_ARROW_TYPE: Final[pa.DataType] = pa.int32()
 STRATEGY_ID_PANDAS_DTYPE: Final[pd.Int32Dtype] = pd.Int32Dtype()
 STRATEGY_ID_MIN: Final[int] = 0
 STRATEGY_ID_MAX: Final[int] = (1 << 31) - 1
+ACTIVE_DICE_THRESHOLDS: Final = (1, 2, 3, 4, 5)
+
+
+def validate_dice_thresholds(values: Sequence[int]) -> None:
+    """Require a nonempty grid of distinct active dice thresholds."""
+    if (
+        not isinstance(values, Sequence)
+        or not values
+        or any(
+            isinstance(value, bool)
+            or not isinstance(value, Integral)
+            or value not in ACTIVE_DICE_THRESHOLDS
+            for value in values
+        )
+    ):
+        raise ValueError("dice_thresholds must contain integers from 1 through 5")
+    if len(values) != len(set(values)):
+        raise ValueError("dice_thresholds must be distinct")
 
 
 def canonical_strategy_ids(

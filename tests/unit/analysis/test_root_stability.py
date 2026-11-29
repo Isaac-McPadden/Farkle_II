@@ -10,6 +10,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from tests.helpers.artifact_sidecars import clean_test_code_identity
 
 import farkle.analysis.performance as performance_module
 import farkle.analysis.root_stability as root_stability_module
@@ -47,6 +48,7 @@ def _cfg(tmp_path: Path) -> AppConfig:
             n_players_list=[2, 4],
         ),
     )
+    cfg._code_identity = clean_test_code_identity()
     cfg.screening.practical_delta_by_k = {2: 0.03, 4: 0.03}
     cfg.screening.delta_across_k = 0.03
     cfg.screening.bootstrap_replicates = 20
@@ -91,10 +93,12 @@ def _metric_row(
 
 
 def _root_cfg(tmp_path: Path, root: int) -> AppConfig:
-    return AppConfig(
+    cfg = AppConfig(
         io=IOConfig(results_dir_prefix=tmp_path / "inputs" / f"root_{root}"),
         sim=SimConfig(seed=root, seed_list=[root], n_players_list=[2, 4]),
     )
+    cfg._code_identity = clean_test_code_identity()
+    return cfg
 
 
 def _write_cell(
@@ -103,6 +107,8 @@ def _write_cell(
     root: int,
     k: int,
     strategy_wins: dict[int, list[int]],
+    *,
+    sources: tuple[Path, ...] = (),
 ) -> RootBatchCell:
     rows = [
         _metric_row(root, k, batch, strategy, wins)
@@ -119,6 +125,7 @@ def _write_cell(
         scope=ArtifactScope.BY_K,
         source_scope=ArtifactScope.BY_K,
         operation="aggregate_performance_by_strategy",
+        source_artifacts=list(sources),
         conditioning="all_attempted_player_game_exposures_safety_limit_is_loss",
         consistency_columns=table.schema.names,
         player_counts=[k],
@@ -141,6 +148,33 @@ def _write_inputs(cfg: AppConfig, tmp_path: Path) -> list[RootBatchCell]:
         _write_cell(cfg, tmp_path, root, k, strategy_wins)
         for (root, k), strategy_wins in sorted(values.items())
     ]
+
+
+def test_different_opponent_populations_cannot_be_aggregated(tmp_path):
+    from tests.helpers.artifact_sidecars import publish_v3_strategy_manifest
+
+    from farkle.simulation.strategies import ThresholdStrategy
+    from farkle.utils.authenticated_contract import ArtifactMismatchError
+
+    cfg = _cfg(tmp_path)
+    cells = []
+    for root, threshold in ((11, 2), (22, 5)):
+        manifest = publish_v3_strategy_manifest(
+            _root_cfg(tmp_path, root),
+            (
+                ThresholdStrategy(strategy_id=1),
+                ThresholdStrategy(strategy_id=2, dice_threshold=threshold),
+            ),
+            bind_ordered_roster=True,
+        )
+        for k in (2, 4):
+            cells.append(
+                _write_cell(cfg, tmp_path, root, k, {1: [4, 6], 2: [6, 4]}, sources=(manifest,))
+            )
+    evidence = {p: p.read_bytes() for c in cells for p in (c.path, sidecar_path(c.path))}
+    with pytest.raises(ArtifactMismatchError, match="different strategy rosters"):
+        build_two_root_stability(cfg, cells, force=True)
+    assert all(p.read_bytes() == value for p, value in evidence.items())
 
 
 def test_ratio_mcse_matches_equal_exposure_batch_formula() -> None:

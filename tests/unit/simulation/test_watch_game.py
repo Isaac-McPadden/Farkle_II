@@ -79,7 +79,7 @@ def test_strategy_yaml_and_type_error():
 
 def test_trace_decide_logs_and_returns(caplog):
     """Monkey patched ``decide`` should log calls and preserve return value."""
-    strat = wg.ThresholdStrategy(score_threshold=0, dice_threshold=6)
+    strat = wg.ThresholdStrategy(score_threshold=0, dice_threshold=5)
 
     def dummy(self, *, turn_score, dice_left):  # noqa: D401 ARG001
         return turn_score < 5
@@ -119,7 +119,7 @@ def test_traceplayer_roll_logs(caplog):
 
     p = wg.TracePlayer(
         "X",
-        wg.ThresholdStrategy(score_threshold=0, dice_threshold=6),
+        wg.ThresholdStrategy(score_threshold=0, dice_threshold=5),
         rng=_as_generator(FixedRng()),
     )
 
@@ -143,7 +143,7 @@ def test_watch_game_runs_with_dummies(monkeypatch, caplog):
             return metrics
 
     def dummy_strategy(_rng):
-        return wg.ThresholdStrategy(score_threshold=0, dice_threshold=6)
+        return wg.ThresholdStrategy(score_threshold=0, dice_threshold=5)
 
     @contextmanager
     def dummy_patch_scoring():

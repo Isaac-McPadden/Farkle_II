@@ -7,16 +7,23 @@ the simulation pipeline.
 """
 from __future__ import annotations
 
+import hashlib
 import re
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass, field
 from enum import Enum
 from functools import lru_cache, partial
+from numbers import Integral
 from typing import Any, Callable, Iterable, Mapping, Protocol, Sequence, Tuple
 
 import numba as nb
 import pandas as pd
 
-from farkle.utils.strategy_ids import canonical_strategy_id, canonical_strategy_ids
+from farkle.utils.strategy_ids import (
+    ACTIVE_DICE_THRESHOLDS,
+    canonical_strategy_id,
+    canonical_strategy_ids,
+    validate_dice_thresholds,
+)
 from farkle.utils.types import DiceRoll  # noqa: F401 Likely needed for decide(*)
 
 __all__: list[str] = [
@@ -75,7 +82,7 @@ STRATEGY_MANIFEST_NAME = "strategy_manifest.parquet"
 
 DEFAULT_STRATEGY_GRID: dict[str, tuple[object, ...]] = {
     "score_thresholds": tuple(range(200, 1400, 50)),
-    "dice_thresholds": tuple(range(0, 5)),
+    "dice_thresholds": ACTIVE_DICE_THRESHOLDS,
     "smart_five_opts": (True, False),
     "smart_one_opts": (True, False),
     "consider_score_opts": (True, False),
@@ -96,7 +103,7 @@ class StrategyRng(Protocol):
 _STRAT_RE = re.compile(
     r"""
     \A
-    Strat\(\s*(?P<score>\d+)\s*,\s*(?P<dice>\d+)\s*\)  # thresholds
+    Strat\(\s*(?P<score>-?\d+)\s*,\s*(?P<dice>-?\d+)\s*\)  # thresholds
     \[
         (?P<cs>[S\-])(?P<cd>[D\-])
     \]
@@ -192,8 +199,11 @@ class ThresholdStrategy:
     run_up_score: bool = False
     favor_dice_or_score: FavorDiceOrScore = FavorDiceOrScore.SCORE
     strategy_id: int | None = None
+    _stored_definition: InitVar[bool] = field(default=False, kw_only=True)
 
-    def __post_init__(self):
+    def __post_init__(self, _stored_definition: bool) -> None:
+        if self.consider_dice and not _stored_definition:
+            validate_dice_thresholds((self.dice_threshold,))
         # 1) smart_one may never be True if smart_five is False
         if self.smart_one and not self.smart_five:
             raise ValueError("ThresholdStrategy: smart_one=True requires smart_five=True")
@@ -310,8 +320,8 @@ class StopAtStrategy(ThresholdStrategy):
     label: str = ""
     heuristic: bool = False
 
-    def __post_init__(self):
-        super().__post_init__()
+    def __post_init__(self, _stored_definition: bool) -> None:
+        super().__post_init__(_stored_definition)
         if not re.match(r"stop_at_\d+(?:_heuristic)?\Z", self.label):
             raise ValueError(f"Invalid stop-at strategy label: {self.label!r}")
 
@@ -371,6 +381,7 @@ def iter_strategy_combos(
     allowed_smart_pairs: set[tuple[bool, bool]] | None = None,
 ) -> Iterable[StrategyTuple]:
     """Iterate over strategy parameter tuples that respect flag constraints."""
+    validate_dice_thresholds(dice_thresholds)
     for sf in smart_five_opts:
         smart_one_candidates = [
             so
@@ -455,7 +466,7 @@ def random_threshold_strategy(rng: StrategyRng) -> ThresholdStrategy:
 
     return ThresholdStrategy(
         score_threshold=int(rng.integers(1, 20)) * 50,
-        dice_threshold=int(rng.integers(0, 5)),
+        dice_threshold=int(rng.integers(1, 6)) if cd else -1,
         smart_five=sf,
         smart_one=so,
         consider_score=cs,
@@ -529,6 +540,9 @@ class StrategyGridOptions:
     include_stop_at: bool = False
     include_stop_at_heuristic: bool = False
 
+    def __post_init__(self) -> None:
+        validate_dice_thresholds(self.dice_thresholds)
+
     @property
     def inactive_score_threshold(self) -> int:
         """Return the sentinel score threshold used for inactive strategy features.
@@ -545,7 +559,7 @@ class StrategyGridOptions:
         Returns:
             Integer lower than every configured dice threshold.
         """
-        return min(self.dice_thresholds) - 1
+        return -1
 
     @classmethod
     def from_inputs(
@@ -636,18 +650,44 @@ class StrategyEncoder:
     options: StrategyGridOptions
     tuples: tuple[StrategyTuple, ...]
     tuple_to_id: Mapping[StrategyTuple, int]
+    named_labels: Mapping[int, str]
 
     def encode_tuple(self, combo: StrategyTuple) -> int:
-        """Return the integer identifier for a strategy tuple."""
-        return int(self.tuple_to_id[combo])
+        """Prefer the base ID for a behavioral tuple shared with a named strategy."""
+        if combo in self.tuple_to_id:
+            return self.tuple_to_id[combo]
+        for sid, label in self.named_labels.items():
+            if strategy_tuple(STOP_AT_REGISTRY[label]()) == combo:
+                return sid
+        raise KeyError(combo)
 
     def decode_id(self, strategy_id: int) -> dict[str, Any]:
         """Return the attribute dict for ``strategy_id``."""
-        combo = self.tuples[int(strategy_id)]
+        sid = canonical_strategy_id(strategy_id)
+        if sid in self.named_labels:
+            label = self.named_labels[sid]
+            named = STOP_AT_REGISTRY[label]()
+            return {
+                **dict(zip(STRATEGY_TUPLE_FIELDS, strategy_tuple(named), strict=True)),
+                "label": label,
+                "heuristic": named.heuristic,
+            }
+        if sid >= len(self.tuple_to_id):
+            raise IndexError(f"strategy_id {sid} is outside the enabled roster")
+        combo = self.tuples[sid]
         return dict(zip(STRATEGY_TUPLE_FIELDS, combo, strict=True))
 
     def encode_strategy(self, strategy: ThresholdStrategy) -> int:
         """Return the integer identifier for a ThresholdStrategy."""
+        if isinstance(strategy, StopAtStrategy):
+            for sid, label in self.named_labels.items():
+                if label == strategy.label:
+                    reference = STOP_AT_REGISTRY[label]()
+                    if strategy.heuristic == reference.heuristic and strategy_tuple(
+                        strategy
+                    ) == strategy_tuple(reference):
+                        return sid
+            raise KeyError(f"Unregistered named strategy definition: {strategy.label}")
         return self.encode_tuple(strategy_tuple(strategy))
 
 
@@ -665,22 +705,6 @@ def _iter_encoder_combos(options: StrategyGridOptions) -> Iterable[StrategyTuple
         inactive_score_threshold=options.inactive_score_threshold,
         inactive_dice_threshold=options.inactive_dice_threshold,
     )
-
-    if options.include_stop_at:
-        for threshold in STOP_AT_THRESHOLDS:
-            strat = build_stop_at_strategy(
-                threshold, inactive_dice_threshold=options.inactive_dice_threshold
-            )
-            yield strategy_tuple(strat)
-
-    if options.include_stop_at_heuristic:
-        for threshold in STOP_AT_THRESHOLDS:
-            strat = build_stop_at_strategy(
-                threshold,
-                heuristic=True,
-                inactive_dice_threshold=options.inactive_dice_threshold,
-            )
-            yield strategy_tuple(strat)
 
 
 def build_strategy_encoder(
@@ -722,7 +746,15 @@ def _build_strategy_encoder_cached(options: StrategyGridOptions) -> StrategyEnco
         if combo not in tuple_to_id:
             tuple_to_id[combo] = len(tuples)
             tuples.append(combo)
-    return StrategyEncoder(options=options, tuples=tuple(tuples), tuple_to_id=tuple_to_id)
+    named_labels = {}
+    base_count = len(tuples)
+    for offset, (label, factory) in enumerate(STOP_AT_REGISTRY.items()):
+        named = factory()
+        enabled = options.include_stop_at_heuristic if named.heuristic else options.include_stop_at
+        if enabled:
+            named_labels[base_count + offset] = label
+            tuples.append(strategy_tuple(named))
+    return StrategyEncoder(options, tuple(tuples), tuple_to_id, named_labels)
 
 
 def encode_strategy(strategy: ThresholdStrategy, encoder: StrategyEncoder) -> int:
@@ -742,13 +774,13 @@ def build_strategy_manifest(strategies: Sequence[ThresholdStrategy]) -> pd.DataF
         if strat.strategy_id is None:
             continue
         sid = canonical_strategy_id(strat.strategy_id, context="strategy.strategy_id")
-        if sid in rows:
-            continue
         attrs: dict[str, Any] = dict(zip(STRATEGY_TUPLE_FIELDS, strategy_tuple(strat), strict=True))
         attrs["strategy_id"] = sid
         attrs["strategy_str"] = str(strat)
         if isinstance(attrs["favor_dice_or_score"], FavorDiceOrScore):
             attrs["favor_dice_or_score"] = attrs["favor_dice_or_score"].value
+        if sid in rows and rows[sid] != attrs:
+            raise ValueError(f"Conflicting strategy definitions for ID {sid}")
         rows[sid] = attrs
 
     manifest = pd.DataFrame(rows.values())
@@ -759,6 +791,32 @@ def build_strategy_manifest(strategies: Sequence[ThresholdStrategy]) -> pd.DataF
         )
         manifest = manifest.sort_values("strategy_id", kind="mergesort").reset_index(drop=True)
     return manifest
+
+
+def strategy_manifest_digest(manifest: pd.DataFrame) -> str:
+    """Fingerprint the complete ID mapping in manifest order."""
+    return hashlib.sha256(
+        manifest.to_csv(index=False, lineterminator="\n").encode("utf-8")
+    ).hexdigest()
+
+
+def ordered_roster_digest(strategies: Sequence[ThresholdStrategy], manifest: pd.DataFrame) -> str:
+    """Bind the seat-shuffling population, its order, and its complete ID mapping."""
+    from farkle.utils.stage_completion import freshness_sha256
+
+    return freshness_sha256(
+        {
+            "mapping": strategy_manifest_digest(manifest),
+            "ordered_roster": [
+                (
+                    type(s).__qualname__,
+                    s.strategy_id,
+                    s.heuristic if isinstance(s, StopAtStrategy) else None,
+                )
+                for s in strategies
+            ],
+        }
+    )
 
 
 def normalize_strategy_ids(series: pd.Series) -> pd.Series:
@@ -780,7 +838,7 @@ def parse_strategy_identifier(
 ) -> ThresholdStrategy:
     """Return a strategy decoded from a canonical numeric identifier."""
     if (
-        isinstance(value, int)
+        isinstance(value, Integral)
         and not isinstance(value, bool)
         or isinstance(value, str)
         and value.isdigit()
@@ -791,24 +849,31 @@ def parse_strategy_identifier(
 
     if strategy_id is not None:
         attrs: dict[str, Any] | None = None
-        if encoder is not None:
-            attrs = encoder.decode_id(strategy_id)
-        elif manifest is not None and not manifest.empty:
+        if manifest is not None:
             match = manifest.loc[manifest["strategy_id"] == strategy_id]
+            if len(match) > 1:
+                raise ValueError(f"Duplicate strategy_id {strategy_id} in manifest")
             if not match.empty:
                 attrs = {str(k): v for k, v in match.iloc[0].to_dict().items()}
+        elif encoder is not None:
+            attrs = encoder.decode_id(strategy_id)
         if attrs is None:
             raise KeyError(f"strategy_id {strategy_id} missing from manifest/encoder")
+        label = attrs.get("strategy_str", attrs.get("label"))
         attrs = {k: v for k, v in attrs.items() if k in STRATEGY_TUPLE_FIELDS}
         if "favor_dice_or_score" in attrs and not isinstance(
             attrs["favor_dice_or_score"], FavorDiceOrScore
         ):
-            attrs["favor_dice_or_score"] = (
-                FavorDiceOrScore.SCORE
-                if attrs["favor_dice_or_score"] == FavorDiceOrScore.SCORE.value
-                else FavorDiceOrScore.DICE
+            attrs["favor_dice_or_score"] = FavorDiceOrScore(attrs["favor_dice_or_score"])
+        if label in STOP_AT_REGISTRY:
+            return StopAtStrategy(
+                **attrs,
+                strategy_id=strategy_id,
+                label=label,
+                heuristic=label.endswith("_heuristic"),
+                _stored_definition=True,
             )
-        return ThresholdStrategy(**attrs, strategy_id=strategy_id)
+        return ThresholdStrategy(**attrs, strategy_id=strategy_id, _stored_definition=True)
 
     raise ValueError(f"Cannot parse nonnumeric strategy identifier: {value!r}")
 
@@ -898,7 +963,7 @@ def parse_strategy(s: str) -> ThresholdStrategy:
     # Example literal: "Strat(300,2)[SD][FOFD][AND][H-]"
 
     flags = _parse_strategy_flags(s)
-    return ThresholdStrategy(**flags)
+    return ThresholdStrategy(**flags, _stored_definition=True)
 
 
 def parse_strategy_for_df(s: str) -> dict:

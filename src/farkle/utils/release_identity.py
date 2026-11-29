@@ -690,19 +690,26 @@ def _bind_publication_science(
     *,
     path: Path | None = None,
 ) -> None:
-    from farkle.utils.scientific_reuse import publication_closure
+    from farkle.utils.scientific_reuse import common_strategy_roster, publication_closure
 
     components = cfg.stage_config_sha(stage)
     bindings, upstream = _scientific_source_bindings(
         code, sources, manifests, source_paths, manifest_paths
     )
+    roster = common_strategy_roster(upstream)
+    if roster is not None:
+        designs["ordered_builtin_roster_v1"] = roster
     designs.update(
         publication_closure(
             cfg,
             stage,
             components,
             upstream,
-            classified_leaf=(stage == "simulation" and "ordered_builtin_roster_v1" in designs)
+            classified_leaf=(
+                stage == "simulation"
+                and method.procedure == "publish_strategy_manifest"
+                and "ordered_builtin_roster_v1" in designs
+            )
             or (stage == "rng_diagnostics" and "preflight_design_v2" in designs)
             or (path is not None and local_publication_leaf(cfg, stage, method, path) is not None),
         )
