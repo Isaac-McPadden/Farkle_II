@@ -202,7 +202,12 @@ def test_bankable_final_lead_on_hot_dice(run_up, auto_hot, final_score, rolls, a
         running_total=1500,
     ) is (rolls == 2)
     player.take_turn(500, final_round=True, score_to_beat=500)
-    assert (player.score, player.n_rolls, player.n_hot_dice) == (final_score, rolls, automatic)
+    assert (player.score, player.n_rolls, player.automatic_hot_dice_continuations) == (
+        final_score,
+        rolls,
+        automatic,
+    )
+    assert _hot_dice_counts(player) == (1, rolls - 1, automatic)
     assert player.n_farkles == rolls - 1
 
 
@@ -214,7 +219,7 @@ def test_final_lead_can_risk_a_voluntary_hot_roll(run_up, expected):
     player = scripted_player(strategy, STRAIGHT, BUST)
     player.take_turn(500, final_round=True, score_to_beat=500)
     assert player.score == expected
-    assert player.n_hot_dice == 0
+    assert _hot_dice_counts(player) == (1, int(run_up), 0)
 
 
 def test_equality_continues_until_a_strict_lead():
@@ -227,7 +232,8 @@ def test_equality_continues_until_a_strict_lead():
 def test_hot_dice_while_tied_requires_another_roll(auto_hot, automatic):
     player = scripted_player(ThresholdStrategy(auto_hot_dice=auto_hot), STRAIGHT, SIX_HUNDRED)
     player.take_turn(1500, final_round=True, score_to_beat=1500)
-    assert (player.score, player.n_rolls, player.n_hot_dice) == (2100, 2, automatic)
+    assert (player.score, player.n_rolls) == (2100, 2)
+    assert _hot_dice_counts(player) == (1, 1, automatic)
 
 
 @pytest.mark.parametrize("challenge", [False, True])
@@ -281,4 +287,71 @@ def test_ordinary_criteria_after_scoring(
     )
     player = scripted_player(strategy, first_roll, next_bust)
     player.take_turn(10_000)
-    assert (player.score, player.n_rolls, player.n_hot_dice) == (bank, rolls, automatic)
+    assert (player.score, player.n_rolls, player.automatic_hot_dice_continuations) == (
+        bank,
+        rolls,
+        automatic,
+    )
+
+
+def _hot_dice_counts(player: FarklePlayer) -> tuple[int, int, int]:
+    return (
+        player.hot_dice_opportunities,
+        player.actual_hot_dice_continuations,
+        player.automatic_hot_dice_continuations,
+    )
+
+
+@pytest.mark.parametrize("auto_hot", [False, True])
+def test_entry_compels_hot_dice_continuation_and_subsequent_farkle(auto_hot):
+    # Two fives, then three twos and a five, yield 350 and consume all dice.
+    player = scripted_player(
+        ThresholdStrategy(consider_score=False, consider_dice=False, auto_hot_dice=auto_hot),
+        (5, 5, 2, 2, 3, 6),
+        (2, 2, 2, 5),
+        BUST,
+    )
+    player.take_turn(10_000)
+    assert (player.score, player.n_rolls, player.n_farkles) == (0, 3, 1)
+    assert _hot_dice_counts(player) == (1, 1, int(auto_hot))
+
+
+def test_banked_opportunity_does_not_carry_over_to_next_turn():
+    player = scripted_player(_QuietStrategy(), STRAIGHT, BUST)
+    player.take_turn(10_000)
+    assert (player.score, player.n_rolls) == (1500, 1)
+    assert _hot_dice_counts(player) == (1, 0, 0)
+    player.take_turn(10_000)
+    assert (player.score, player.n_rolls, player.n_farkles) == (1500, 2, 1)
+    assert _hot_dice_counts(player) == (1, 0, 0)
+
+
+def test_multiple_resets_count_even_when_the_last_roll_farkles():
+    player = scripted_player(ThresholdStrategy(auto_hot_dice=True), STRAIGHT, STRAIGHT, BUST)
+    player.take_turn(10_000)
+    assert (player.score, player.n_rolls, player.n_farkles) == (0, 3, 1)
+    assert _hot_dice_counts(player) == (2, 2, 2)
+
+
+def test_roll_limit_does_not_count_a_continuation_that_never_starts(monkeypatch):
+    monkeypatch.setattr(engine, "ROLL_LIMIT", 2)
+    player = scripted_player(ThresholdStrategy(auto_hot_dice=True), STRAIGHT, STRAIGHT)
+    with pytest.raises(RuntimeError, match="Turn exceeded 2 rolls"):
+        player.take_turn(10_000)
+    assert (player.score, player.n_rolls, player.n_farkles) == (0, 2, 0)
+    assert _hot_dice_counts(player) == (2, 1, 1)
+
+
+def test_round_limit_retains_observed_hot_dice_counts():
+    first = scripted_player(_QuietStrategy(), STRAIGHT, name="P1")
+    second = scripted_player(ThresholdStrategy(auto_hot_dice=True), STRAIGHT, BUST, name="P2")
+    metrics = FarkleGame([first, second]).play(max_rounds=1)
+    assert metrics.game.termination_status == engine.TerminationStatus.SAFETY_LIMIT
+    assert (metrics.players["P1"].score, metrics.players["P2"].score) == (1500, 0)
+    for seat, counts in (("P1", (1, 0, 0)), ("P2", (1, 1, 1))):
+        player = metrics.players[seat]
+        assert (
+            player.hot_dice_opportunities,
+            player.actual_hot_dice_continuations,
+            player.automatic_hot_dice_continuations,
+        ) == counts

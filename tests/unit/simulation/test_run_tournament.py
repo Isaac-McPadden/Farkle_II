@@ -184,6 +184,23 @@ def test_direct_resume_refuses_changed_mapping_with_same_number_of_strategies(tm
         assert path.read_bytes() == before
 
 
+def test_pre_instrumentation_checkpoint_is_preserved_even_with_same_roster(tmp_path):
+    checkpoint = tmp_path / "checkpoint.pkl"
+    kwargs = {
+        "config": rt.TournamentConfig(n_players=2, num_shuffles=1),
+        "checkpoint_path": checkpoint,
+        "n_jobs": 1,
+    }
+    rt.run_tournament(**kwargs)
+    payload = pickle.loads(checkpoint.read_bytes())
+    payload["meta"]["tournament_method_version"] = 2
+    checkpoint.write_bytes(pickle.dumps(payload))
+    before = checkpoint.read_bytes()
+    with pytest.raises(ValueError, match="Incompatible tournament method"):
+        rt.run_tournament(**kwargs)
+    assert checkpoint.read_bytes() == before
+
+
 def test_init_worker_rejects_bad_player_counts(monkeypatch) -> None:
     strats = _mini_strats(3)
     cfg = rt.TournamentConfig(n_players=7)

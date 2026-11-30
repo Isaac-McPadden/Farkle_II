@@ -11,7 +11,7 @@ from farkle.simulation import runner
 from farkle.simulation.strategies import ThresholdStrategy
 from farkle.simulation.workload_planner import TournamentWorkloadPlan
 from farkle.utils.random import RandomPurpose
-from farkle.utils.schema_helpers import raw_simulation_schema_for
+from farkle.utils.schema_helpers import TOURNAMENT_METHOD_VERSION, raw_simulation_schema_for
 from farkle.utils.streaming_loop import run_streaming_shard
 
 
@@ -100,7 +100,7 @@ def publish_outcome_source(
                 "deterministic_batch_id": shuffle // width,
                 "rng_scheme_version": 2,
                 "outcome_schema_version": 2,
-                "tournament_method_version": 2,
+                "tournament_method_version": TOURNAMENT_METHOD_VERSION,
             },
         )
     runner.write_simulation_done(

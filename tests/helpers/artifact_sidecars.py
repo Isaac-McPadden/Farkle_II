@@ -199,7 +199,7 @@ def publish_v3_strategy_manifest(
         conditioning="all_attempted_games",
         # Simulation completion uses one operation-method identity across the
         # manifest, workload, shards, and checkpoints.  The tournament method
-        # remains separately and explicitly versioned at 2; no generic
+        # has its own explicit version; no generic
         # ``method_version`` key is introduced into the version registry.
         method_version=None,
         method_parameters={

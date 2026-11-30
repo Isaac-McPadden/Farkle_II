@@ -20,7 +20,11 @@ from farkle.simulation.simulation import (
 from farkle.simulation.strategies import ThresholdStrategy
 from farkle.utils.artifacts import write_parquet_atomic
 from farkle.utils.random import RNG_SCHEME_VERSION, RandomPurpose
-from farkle.utils.schema_helpers import OUTCOME_SCHEMA_VERSION
+from farkle.utils.schema_helpers import (
+    HOT_DICE_FIELDS,
+    OUTCOME_SCHEMA_VERSION,
+    project_seat_hot_dice,
+)
 
 
 def _strategies(count: int) -> list[ThresholdStrategy]:
@@ -53,7 +57,9 @@ def _scripted_turns(points: dict[str, int]) -> Callable[..., None]:
         player.n_turns += 1
         player.n_rolls += 2
         player.n_farkles += 1
-        player.n_hot_dice += 1
+        player.hot_dice_opportunities += 2
+        player.actual_hot_dice_continuations += 1
+        player.automatic_hot_dice_continuations += 1
         player.highest_turn = max(player.highest_turn, points_scored)
         player.score += points_scored
 
@@ -95,7 +101,8 @@ def test_forced_zero_zero_two_player_safety_limit_has_no_outcome(
         assert stats.n_turns == 3
         assert stats.rolls == 6
         assert stats.farkles == 3
-        assert stats.hot_dice == 3
+        assert stats.hot_dice_opportunities == 6
+        assert stats.actual_hot_dice_continuations == stats.automatic_hot_dice_continuations == 3
         assert stats.hit_max_rounds == 1
 
 
@@ -251,3 +258,34 @@ def test_persisted_rows_reject_noncanonical_strategy_ids(invalid_strategy_id: ob
 
     with pytest.raises(ValueError):
         validate_simulation_row(row)
+
+
+def test_hot_dice_schema_preserves_historical_unknowns_and_large_counts(tmp_path):
+    old_path = tmp_path / "historical.parquet"
+    pq.write_table(pa.table({"P1_hot_dice": pa.array([0, 12], type=pa.int16())}), old_path)
+    original = old_path.read_bytes()
+    historical = project_seat_hot_dice(pq.read_table(old_path), 1)
+    assert historical.to_pylist() == [
+        dict(zip(HOT_DICE_FIELDS, (None, None, n), strict=True)) for n in (0, 12)
+    ]
+    row = dict(_play_game(123, _strategies(2), provenance=_provenance(2), max_rounds=0))
+    # Each of 200 rounds can use up to 1000 rolls under the production guards.
+    row.update(n_rounds=200, P1_n_turns=200, P1_rolls=200_000)
+    counts = (199_999, 199_800, 199_800)
+    row.update({f"P1_{field}": count for field, count in zip(HOT_DICE_FIELDS, counts, strict=True)})
+    table = simulation_rows_to_table([row], 2)
+    assert table.column("P1_rolls").to_pylist() == [200_000]
+    assert project_seat_hot_dice(table, 1).to_pylist() == [
+        dict(zip(HOT_DICE_FIELDS, counts, strict=True))
+    ]
+    current = project_seat_hot_dice(table, 2)
+    assert current.to_pylist() == [dict.fromkeys(HOT_DICE_FIELDS, 0)]
+    assert all(field.type == pa.int32() for field in current.schema)
+    assert old_path.read_bytes() == original
+
+    row["P1_automatic_hot_dice_continuations"] = 199_801
+    with pytest.raises(ValueError, match="inconsistent hot-dice counts"):
+        simulation_rows_to_table([row], 2)
+    del row["P1_hot_dice_opportunities"]
+    with pytest.raises(ValueError, match="all three integer hot-dice counts"):
+        simulation_rows_to_table([row], 2)

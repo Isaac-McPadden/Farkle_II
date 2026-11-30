@@ -24,11 +24,16 @@ from farkle.utils.parallel import (
     resolve_stage_parallel_policy,
 )
 from farkle.utils.release_identity import is_v3_config
-from farkle.utils.schema_helpers import OUTCOME_SCHEMA_VERSION, TOURNAMENT_METHOD_VERSION
+from farkle.utils.schema_helpers import (
+    HOT_DICE_FIELDS,
+    OUTCOME_SCHEMA_VERSION,
+    TOURNAMENT_METHOD_VERSION,
+)
 from farkle.utils.stage_completion import stage_done_path, stage_is_up_to_date, write_stage_done
 from farkle.utils.strategy_ids import STRATEGY_ID_ARROW_TYPE
 from farkle.utils.streaming_loop import run_streaming_shard
 
+ALL_PLAYER_BATCH_METHOD_VERSION: Final = 2
 ATTEMPT_CONDITIONING: Final[str] = "all_attempted_player_game_exposures_safety_limit_is_loss"
 
 _BEHAVIOR_SUFFIXES: Final[tuple[str, ...]] = (
@@ -37,7 +42,7 @@ _BEHAVIOR_SUFFIXES: Final[tuple[str, ...]] = (
     "rolls",
     "farkles",
     "highest_turn",
-    "hot_dice",
+    *HOT_DICE_FIELDS,
     "smart_five_uses",
     "n_smart_five_dice",
     "smart_one_uses",
@@ -587,6 +592,7 @@ def build_all_player_batch_metrics(
                 "exposure_denominator": "player_game_exposure",
                 "completed_diagnostic_denominator": "completed_player_game_exposure",
                 "safety_limit_numerator": "safety_limit_player_game_exposure",
+                "all_player_batch_method_version": ALL_PLAYER_BATCH_METHOD_VERSION,
                 "outcome_schema_version": OUTCOME_SCHEMA_VERSION,
                 "tournament_method_version": TOURNAMENT_METHOD_VERSION,
             },

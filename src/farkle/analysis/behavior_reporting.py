@@ -9,20 +9,23 @@ from typing import Any
 import pyarrow.parquet as pq
 
 from farkle.analysis.parameter_responses import PAIRS
-from farkle.analysis.seat_behavior import OA, OPPORTUNITY_SCHEMA, Q7, _rows
+from farkle.analysis.seat_behavior import OA, OPPORTUNITY_SCHEMA, Q7, SEAT_BEHAVIOR_OPERATION, _rows
 from farkle.config import AppConfig
 from farkle.orchestration.seed_utils import base_results_dir, resolve_results_dir
 from farkle.utils.arrow_batches import iter_parquet_tables_by_bytes
 from farkle.utils.artifact_contract import validate_artifact_sidecar
+from farkle.utils.schema_helpers import HOT_DICE_FIELDS
 
+BEHAVIOR_REPORT_METHOD_VERSION = 2
 NOTES = [
     "Terminal behavior is descriptive association, not state-level risk or a causal mechanism.",
     "Primary behavior conditions on completed games; safety-limit and all-attempt views retain separate support.",
     "Points per actual turn uses total score / total turns (turn weighting); mean game points per turn equally weights player-game exposures.",
     "Score per round is a proxy. The displayed proxy gap is exact mean game return minus mean score per round.",
     "A zero-turn or zero-round safety exposure must have zero score; its game ratio is zero and its zero-denominator count is retained. Completed denominators must be positive.",
-    "Rolls, farkles, hot dice and heuristic dice/use counts have actual-turn and exposure denominators; highest turn is an exposure mean. Dice per heuristic use is unavailable without a recorded use.",
+    "Rolls, farkles, hot-dice counts and heuristic counts are summarized per turn and per exposure. Highest turn is averaged over exposures. Dice per heuristic use requires a recorded use.",
     "Opportunity counts each completed game once, including self-play. Mean turn range is in turns; turn-share imbalance is descriptive and does not adjust win rates.",
+    "A hot-dice opportunity is a scoring reset to six dice. Actual continuations count subsequent rolls in that turn. Automatic continuations count actual continuations with the auto-hot-dice flag enabled, including compulsory continuation.",
     "The overall opportunity value is an equal-k mean within each root with every configured k and fixed weights; no completed support at any k makes it unavailable.",
     "Equal-k chance correction is mean absolute probability-point advantage over 1/k, not relative lift.",
     "Per-k specialists, equal-k rankings, Pareto membership and maximin performance are distinct descriptive summaries without new significance claims.",
@@ -77,7 +80,7 @@ def task7_summary(cfg: AppConfig, roots: tuple[int, ...]) -> tuple[dict[str, Any
             folds_path = hgb / f"heldout_fold_metrics_{k}p.parquet"
             importance_path = hgb / f"feature_importance_{k}p.parquet"
             for path in (behavior_path, opportunity_path):
-                validate_artifact_sidecar(path, expected={"operation": "seat_behavior_v1"})
+                validate_artifact_sidecar(path, expected={"operation": SEAT_BEHAVIOR_OPERATION})
             for path in products.values():
                 validate_artifact_sidecar(path, expected={"operation": "parameter_response_v1"})
             validate_artifact_sidecar(
@@ -152,7 +155,7 @@ def task7_summary(cfg: AppConfig, roots: tuple[int, ...]) -> tuple[dict[str, Any
                 }
             )
     return {
-        "method_version": 1,
+        "method_version": BEHAVIOR_REPORT_METHOD_VERSION,
         "notes": NOTES,
         "prespecified_pairs": [list(p) for p in PAIRS],
         "overall_opportunity": overall,
@@ -186,6 +189,7 @@ def task7_markdown(summary: dict[str, Any]) -> list[str]:
                 "mean_turns",
                 "mean_rounds",
                 "mean_highest_turn",
+                *(f"{field}_per_turn" for field in HOT_DICE_FIELDS),
             ):
                 lines.append(f"| {row['metric']} | {row['estimate']} | {row['denominator']} |")
         lines += [

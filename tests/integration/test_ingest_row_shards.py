@@ -163,6 +163,7 @@ def test_ingest_rejects_retired_winner_field_in_new_row_shard(tmp_path: Path) ->
         ("repeated_strategy", "must seat distinct strategies"),
         ("bad_victory_margin", "inconsistent victory_margin"),
         ("bad_loss_margin", "inconsistent P2_loss_margin"),
+        ("bad_hot_dice_counts", "P1 has inconsistent hot-dice counts"),
         ("missing_identity", "noncanonical columns.*misses required columns.*root_seed"),
         ("nonnumeric_strategy", "exact canonical raw schema"),
         ("negative_strategy", "P1_strategy.*within"),
@@ -214,6 +215,8 @@ def test_ingest_rejects_internally_malformed_row_shards(
         row["victory_margin"] += 50
     elif corruption == "bad_loss_margin":
         row["P2_loss_margin"] += 50
+    elif corruption == "bad_hot_dice_counts":
+        row["P1_automatic_hot_dice_continuations"] = row["P1_actual_hot_dice_continuations"] + 1
     elif corruption == "negative_strategy":
         row["P1_strategy"] = -1
 

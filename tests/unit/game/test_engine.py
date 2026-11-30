@@ -136,7 +136,7 @@ def test_auto_hot_dice_forces_roll():
 
     assert p_hot.score == 0  # rolled twice, busts on 2,2,3,3,4,6
     assert p_cold.score == 2500  # banked after first roll
-    assert p_hot.n_hot_dice == 1  # records auto_hot_dice option taken
+    assert p_hot.automatic_hot_dice_continuations == 1  # records auto_hot_dice option taken
     assert p_hot.n_rolls == 2  # records correct roll count: 2 rolls, busts on second roll
     assert (
         p_cold.n_rolls == 1

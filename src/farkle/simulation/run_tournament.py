@@ -73,7 +73,11 @@ from farkle.utils.authentication_telemetry import (
 )
 from farkle.utils.manifest import append_manifest_many, iter_manifest
 from farkle.utils.progress import ProgressLogConfig, ScheduledProgressLogger
-from farkle.utils.schema_helpers import OUTCOME_SCHEMA_VERSION, TOURNAMENT_METHOD_VERSION
+from farkle.utils.schema_helpers import (
+    HOT_DICE_FIELDS,
+    OUTCOME_SCHEMA_VERSION,
+    TOURNAMENT_METHOD_VERSION,
+)
 from farkle.utils.streaming_loop import run_streaming_shard
 from farkle.utils.telemetry import (
     RecoveryProgress,
@@ -146,7 +150,7 @@ METRIC_LABELS: Tuple[str, ...] = (
     "winner_n_smart_five_dice",
     "winner_smart_one_uses",
     "winner_n_smart_one_dice",
-    "winner_hot_dice",
+    *(f"winner_{field}" for field in HOT_DICE_FIELDS),
     "winner_hit_max_rounds",
 )
 
@@ -164,7 +168,7 @@ def _extract_winner_metrics(row: Mapping[str, Any], winner: str) -> List[int]:
         row[f"{winner}_n_smart_five_dice"],
         row[f"{winner}_smart_one_uses"],
         row[f"{winner}_n_smart_one_dice"],
-        row[f"{winner}_hot_dice"],
+        *(row[f"{winner}_{field}"] for field in HOT_DICE_FIELDS),
         row[f"{winner}_hit_max_rounds"],
     ]
 
@@ -1959,6 +1963,7 @@ def run_tournament(
             strategies, build_strategy_manifest(strategies)
         )
         checkpoint_meta["ordered_strategy_roster"] = cfg._direct_roster_sha
+        checkpoint_meta["tournament_method_version"] = TOURNAMENT_METHOD_VERSION
         if ckpt_path.exists():
             direct_checkpoint = _read_checkpoint(
                 ckpt_path, cfg=checkpoint_sidecar._cfg if checkpoint_sidecar else None
@@ -1979,17 +1984,24 @@ def run_tournament(
                         "Checkpoint RNG scheme is stale or unsupported; restart from a v2 output root"
                     )
                 raise ValueError(f"Checkpoint strategy roster differs or is missing at {ckpt_path}")
+            if stored.get("tournament_method_version") != TOURNAMENT_METHOD_VERSION:
+                raise ValueError(
+                    f"Incompatible tournament method at {ckpt_path}; use a new output path"
+                )
         for directory, name in (
             (row_output_directory, "manifest.jsonl"),
             (metric_chunk_directory, "metrics_manifest.jsonl"),
         ):
-            if directory is not None and any(
-                record.get("ordered_strategy_roster") != cfg._direct_roster_sha
-                for record in iter_manifest(directory / name)
-            ):
-                raise ValueError(
-                    f"Shard strategy roster differs or is missing at {directory / name}"
-                )
+            if directory is None:
+                continue
+            path = directory / name
+            for record in iter_manifest(path):
+                if record.get("ordered_strategy_roster") != cfg._direct_roster_sha:
+                    raise ValueError(f"Shard strategy roster differs or is missing at {path}")
+                if record.get("tournament_method_version") != TOURNAMENT_METHOD_VERSION:
+                    raise ValueError(
+                        f"Incompatible tournament method at {path}; use a new output path"
+                    )
     # Generate coverage receipts from the producer's reduced state.
     checkpoint_meta.pop("complete_aggregate", None)
     checkpoint_meta.pop("partial_aggregate", None)

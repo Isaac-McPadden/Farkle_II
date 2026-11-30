@@ -417,6 +417,30 @@ def _publish_inputs(cfg: AppConfig) -> None:
     )
 
 
+def test_behavior_report_labels_all_hot_dice_counts(tmp_path, monkeypatch):
+    from tests.helpers import task8_fixture
+    from tests.helpers.task7_fixture import publish_task7_reporting_fixture
+
+    from farkle.analysis.behavior_reporting import task7_markdown, task7_summary
+
+    # Exercise the authenticated behavior report independently of the H2H fixture.
+    monkeypatch.setattr(
+        task8_fixture, "publish_task8_reporting_fixture", lambda *args, **kwargs: None
+    )
+    cfg = _cfg(tmp_path)
+    publish_task7_reporting_fixture(cfg)
+    summary, sources = task7_summary(cfg, (11,))
+    assert summary["method_version"] == 2
+    assert cfg.seat_behavior_summaries_path(2) in sources
+    markdown = "\n".join(task7_markdown(summary))
+    for metric in (
+        "hot_dice_opportunities_per_turn",
+        "actual_hot_dice_continuations_per_turn",
+        "automatic_hot_dice_continuations_per_turn",
+    ):
+        assert metric in markdown
+
+
 def test_reporting_writes_sidecar_validated_json_markdown_and_plot(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
     _publish_inputs(cfg)

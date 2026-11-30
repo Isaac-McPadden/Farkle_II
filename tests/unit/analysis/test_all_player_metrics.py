@@ -23,7 +23,7 @@ from farkle.analysis.all_player_metrics import (
 )
 from farkle.config import AppConfig, assign_config_sha
 from farkle.utils.artifact_contract import sha256_file, sidecar_path, validate_artifact_sidecar
-from farkle.utils.schema_helpers import expected_schema_for
+from farkle.utils.schema_helpers import TOURNAMENT_METHOD_VERSION, expected_schema_for
 from farkle.utils.stage_completion import (
     CompletionState,
     resolve_stage_state,
@@ -65,7 +65,9 @@ def _exposure_values(
         "rolls": turns + 1,
         "farkles": 1,
         "highest_turn": score,
-        "hot_dice": 0,
+        "hot_dice_opportunities": 2,
+        "actual_hot_dice_continuations": 1,
+        "automatic_hot_dice_continuations": 0,
         "smart_five_uses": 1,
         "n_smart_five_dice": 5,
         "smart_one_uses": 0,
@@ -190,6 +192,10 @@ def test_all_player_turn_returns_include_zero_score_turns(tmp_path: Path) -> Non
     strategy_10 = rows[10]
     assert strategy_10["raw_player_game_exposures"] == 2
     assert strategy_10["raw_wins"] == 1
+    assert strategy_10["raw_hot_dice_opportunities_observations"] == 2
+    assert strategy_10["raw_hot_dice_opportunities_sum"] == 4
+    assert strategy_10["raw_actual_hot_dice_continuations_sum"] == 2
+    assert strategy_10["raw_automatic_hot_dice_continuations_sum"] == 0
     assert strategy_10["raw_final_score_sum"] == pytest.approx(100)
     assert strategy_10["raw_n_turns_sum"] == pytest.approx(6)
     assert strategy_10["turn_return_turn_weighted"] == pytest.approx(100 / 6)
@@ -221,8 +227,9 @@ def test_all_player_turn_returns_include_zero_score_turns(tmp_path: Path) -> Non
                     "exposure_denominator": "player_game_exposure",
                     "completed_diagnostic_denominator": "completed_player_game_exposure",
                     "safety_limit_numerator": "safety_limit_player_game_exposure",
+                    "all_player_batch_method_version": 2,
                     "outcome_schema_version": 2,
-                    "tournament_method_version": 2,
+                    "tournament_method_version": TOURNAMENT_METHOD_VERSION,
                 },
             },
         },
@@ -478,14 +485,16 @@ def test_arrow_execution_batches_are_byte_bounded_and_logically_invariant(
         for index in range(40)
     ]
     source = _write_source(cfg, rows)
-    cfg.resources.stage_batch_bytes["all_player_metrics"] = 512
+    cfg.resources.stage_batch_bytes["all_player_metrics"] = 640
     small_bytes, small_rows = _execution_batch_limits(cfg, source, 2)
     small_output = build_all_player_batch_metrics(cfg, 2, force=True)
     small = pq.read_table(small_output)
 
-    cfg.resources.stage_batch_bytes["all_player_metrics"] = 1024 * 1024
-    large_bytes, large_rows = _execution_batch_limits(cfg, source, 2)
-    large_output = build_all_player_batch_metrics(cfg, 2, force=True)
+    large_cfg = _cfg(tmp_path, name="all_player_metrics_large_batches")
+    large_source = _write_source(large_cfg, rows)
+    large_cfg.resources.stage_batch_bytes["all_player_metrics"] = 1024 * 1024
+    large_bytes, large_rows = _execution_batch_limits(large_cfg, large_source, 2)
+    large_output = build_all_player_batch_metrics(large_cfg, 2)
     large = pq.read_table(large_output)
 
     assert small_bytes < large_bytes
@@ -493,7 +502,9 @@ def test_arrow_execution_batches_are_byte_bounded_and_logically_invariant(
     assert small.equals(large)
 
 
-def test_all_player_root_k_checkpoint_reuses_and_repairs_corruption(tmp_path: Path) -> None:
+def test_all_player_root_k_checkpoint_reuses_and_rejects_corrupt_sealed_output(
+    tmp_path: Path,
+) -> None:
     cfg = _cfg(tmp_path)
     _write_source(
         cfg,
@@ -510,7 +521,7 @@ def test_all_player_root_k_checkpoint_reuses_and_repairs_corruption(tmp_path: Pa
     output = build_all_player_batch_metrics(cfg, 2)
     manifest = output.with_suffix(".manifest.jsonl")
     done = stage_done_path(output.parent, "all_player_batch_metrics")
-    original = output.read_bytes()
+    assert pq.read_table(output).num_rows == 2
     publication_mtimes = {
         path: path.stat().st_mtime_ns
         for path in (
@@ -526,6 +537,10 @@ def test_all_player_root_k_checkpoint_reuses_and_repairs_corruption(tmp_path: Pa
     assert {path: path.stat().st_mtime_ns for path in publication_mtimes} == publication_mtimes
 
     output.write_bytes(b"corrupt")
-    repaired = build_all_player_batch_metrics(cfg, 2)
-    assert repaired.read_bytes() == original
-    assert pq.read_table(repaired).num_rows == 2
+    seal = sidecar_path(output).read_bytes()
+    with pytest.raises(
+        authenticated_contract.ArtifactMismatchError, match="cannot be authenticated"
+    ):
+        build_all_player_batch_metrics(cfg, 2)
+    assert output.read_bytes() == b"corrupt"
+    assert sidecar_path(output).read_bytes() == seal

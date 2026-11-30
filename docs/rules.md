@@ -53,6 +53,22 @@ For example, keep three 1s and a 5 for 350 points, leaving two dice. Rolling
 a 1 and a 5 adds 150, reaching 500 and hot dice. If the player rolls again,
 three 2s, a 1 and a 5 add 350. Banking now records 850 points.
 
+## Hot-dice counters
+
+- An **opportunity** is a positive scoring roll that consumes every available
+  die and resets the next roll to six. Banking after the reset still records
+  an opportunity.
+- An **actual continuation** is the next six-dice roll starting in that same
+  turn. A roll that Farkles still counts. A roll prevented by the turn limit
+  does not count.
+- An **automatic continuation** is an actual continuation with
+  `auto_hot_dice=True`. This preserves the historical counter convention,
+  including when entry or the final challenge already requires another roll.
+
+Each player accumulates these counts independently over the game. Automatic
+continuations are a subset of actual continuations, which are a subset of
+opportunities.
+
 ## Finish and safety outcomes
 
 Banking a total at or above the target (normally 10,000) gives every opponent

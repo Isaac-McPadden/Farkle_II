@@ -86,7 +86,9 @@ def _row(
                 f"P{seat}_n_smart_five_dice": 0,
                 f"P{seat}_smart_one_uses": 0,
                 f"P{seat}_n_smart_one_dice": 0,
-                f"P{seat}_hot_dice": 0,
+                f"P{seat}_hot_dice_opportunities": 0,
+                f"P{seat}_actual_hot_dice_continuations": 0,
+                f"P{seat}_automatic_hot_dice_continuations": 0,
                 f"P{seat}_n_turns": 4 if completed else 7,
                 f"P{seat}_hit_max_rounds": not completed,
             }

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import multiprocessing as mp
 from dataclasses import asdict, dataclass, replace
-from typing import Any, Iterable, List, Mapping, Sequence, Tuple
+from typing import Any, Iterable, List, Mapping, Sequence, Tuple, cast
 
 import numpy as np
 import pandas as pd
@@ -31,7 +31,11 @@ from farkle.simulation.strategies import (
     strategy_tuple,
 )
 from farkle.utils.random import RNG_SCHEME_VERSION, RandomPurpose, coordinate_rng, spawn_seeds
-from farkle.utils.schema_helpers import OUTCOME_SCHEMA_VERSION, raw_simulation_schema_for
+from farkle.utils.schema_helpers import (
+    HOT_DICE_FIELDS,
+    OUTCOME_SCHEMA_VERSION,
+    raw_simulation_schema_for,
+)
 from farkle.utils.strategy_ids import canonical_strategy_id, validate_dice_thresholds
 
 __all__: list[str] = [
@@ -437,6 +441,12 @@ def validate_simulation_row(row: Mapping[str, Any]) -> None:
         if isinstance(score, bool) or not isinstance(score, (int, np.integer)):
             raise ValueError(f"Simulation row {score_field} must be an integer")
         scores.append(int(score))
+        counts = tuple(row.get(f"{seat}_{field}") for field in HOT_DICE_FIELDS)
+        if any(isinstance(n, bool) or not isinstance(n, (int, np.integer)) for n in counts):
+            raise ValueError(f"Simulation row {seat} must record all three integer hot-dice counts")
+        opportunities, actual, automatic = cast(tuple[int, int, int], counts)
+        if not 0 <= automatic <= actual <= opportunities:
+            raise ValueError(f"Simulation row {seat} has inconsistent hot-dice counts")
     if len(set(strategies)) != n_players:
         raise ValueError("Simulation row must seat distinct strategies")
 

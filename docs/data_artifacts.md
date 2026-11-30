@@ -111,12 +111,30 @@ shuffle index, game index, deterministic batch ID, RNG provenance, exact
 attempted game with no winner, winning score, victory margin, or player ranks;
 all nullable winner/rank fields remain null rather than crediting P1.
 
-Tournament checkpoints and resumable metric chunks use tournament-method-v2.
+Tournament checkpoints and resumable metric chunks use tournament-method-v3.
 They conserve `attempted_games = completed_games + safety_limit_games` and
 `total_wins = completed_games`, with attempted, completed, and safety-limit
 exposure counters by strategy. Both version identifiers participate explicitly
 in freshness identity, so winner-only predecessor artifacts cannot resume into
 this contract.
+
+Tournament method v3 adds the per-seat fields `hot_dice_opportunities`,
+`actual_hot_dice_continuations`, and `automatic_hot_dice_continuations`.
+Current raw rows record non-null signed 32-bit counts, including round-limited
+attempts. The roll count is also signed 32-bit. At the largest representable
+round count, 32,767 rounds plus one challenge at 1,000 rolls per turn fit
+within that width. The outcome classification remains v2.
+
+Historical `P<seat>_hot_dice` stores the automatic count.
+`project_seat_hot_dice` reads it and returns null for opportunities and actual
+continuations. A zero in a current row represents a measured count. Historical
+artifacts retain their original schema and scientific identity and can resume
+under their original tournament method.
+
+Winner-conditioned tournament summaries and all-player batch metrics expose
+all three counts. Seat behavior v2 summarizes them per actual turn and per
+exposure under the existing termination strata. See the
+[counting rules](rules.md#hot-dice-counters).
 
 Artifact-contract-v3 simulation publication is producer-owned. Each row shard,
 metric chunk, checkpoint, summary, strategy manifest, and workload plan is

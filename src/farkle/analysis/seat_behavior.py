@@ -49,15 +49,16 @@ from farkle.utils.partitioned_stage import (
     validate_final_manifest,
 )
 from farkle.utils.release_identity import CapturedV3Inputs, capture_v3_inputs
-from farkle.utils.schema_helpers import expected_schema_for
+from farkle.utils.schema_helpers import HOT_DICE_FIELDS, expected_schema_for
 from farkle.utils.stage_completion import stage_done_path, stage_is_up_to_date, write_stage_done
 from farkle.utils.writer import ParquetShardWriter
 
-METHOD_VERSION = 1
+METHOD_VERSION = 2
+SEAT_BEHAVIOR_OPERATION = "seat_behavior_v2"
 BEHAVIORS = (
     "rolls",
     "farkles",
-    "hot_dice",
+    *HOT_DICE_FIELDS,
     "highest_turn",
     "smart_one_uses",
     "n_smart_one_dice",
@@ -202,7 +203,7 @@ def _metadata(
             "kind": "operation",
             "procedure": operation,
             "parameters": {
-                "seat_behavior_method_version": 1,
+                "seat_behavior_method_version": METHOD_VERSION,
                 "turn_opportunity_method_version": 1,
                 "game_ratio_order": "canonical_row_then_seat",
                 "proxy_gap": "exact_minus_round_proxy",
@@ -639,7 +640,7 @@ def _publish_rows(
     with ParquetShardWriter(
         str(path),
         schema=schema,
-        sidecar=_metadata(cfg, k, path, "seat_behavior_v1", sources, schema),
+        sidecar=_metadata(cfg, k, path, SEAT_BEHAVIOR_OPERATION, sources, schema),
         temp_dir=cfg.io.temp_dir,
     ) as writer:
         coalescer = _CoalescedWriter(
@@ -1023,7 +1024,7 @@ def build_equal_k_opportunity(cfg: AppConfig) -> Path:
         return output
     values = []
     for k, path in zip(ks, inputs, strict=True):
-        validate_artifact_sidecar(path, expected={"operation": "seat_behavior_v1"})
+        validate_artifact_sidecar(path, expected={"operation": SEAT_BEHAVIOR_OPERATION})
         rows = list(_rows(path, OPPORTUNITY_SCHEMA, cfg.resources.stage_batch_bytes["analysis"]))
         if len(rows) != k + 1 or [(r["root_seed"], r["k"], r["seat"]) for r in rows] != [
             (cfg.sim.seed, k, s) for s in range(k + 1)

@@ -126,7 +126,7 @@ def _fake_play_one_shuffle(task: rt.ShuffleTask | int, *, collect_rows: bool = F
                 f"{prefix}n_smart_five_dice": seed,
                 f"{prefix}smart_one_uses": seed,
                 f"{prefix}n_smart_one_dice": seed,
-                f"{prefix}hot_dice": seed,
+                **{f"{prefix}{field}": seed for field in rt.HOT_DICE_FIELDS},
                 f"{prefix}n_turns": seed,
                 f"{prefix}hit_max_rounds": False,
             }
@@ -144,12 +144,13 @@ def _mini_strategies(count: int = 6) -> list[ThresholdStrategy]:
     return [ThresholdStrategy(40 + 5 * i, 1 + i % 3, True, True) for i in range(count)]
 
 
-def _mini_roster_meta() -> dict[str, str]:
+def _mini_roster_meta() -> dict[str, str | int]:
     strategies = rt._prepare_public_helper_strategies(_mini_strategies())
     return {
+        "tournament_method_version": rt.TOURNAMENT_METHOD_VERSION,
         "ordered_strategy_roster": rt.ordered_roster_digest(
             strategies, rt.build_strategy_manifest(strategies)
-        )
+        ),
     }
 
 
@@ -209,7 +210,7 @@ def _row_record(seed: int) -> dict[str, object]:
         "n_smart_five_dice",
         "smart_one_uses",
         "n_smart_one_dice",
-        "hot_dice",
+        *rt.HOT_DICE_FIELDS,
         "hit_max_rounds",
     ):
         row[f"P1_{suffix}"] = seed
@@ -365,7 +366,7 @@ def test_run_chunk_metrics_row_logging(monkeypatch, tmp_path):
         "rng_scheme_version": 2,
         "rng_purpose_namespace": 100,
         "outcome_schema_version": 2,
-        "tournament_method_version": 2,
+        "tournament_method_version": rt.TOURNAMENT_METHOD_VERSION,
         "pid": 42,
     }
 

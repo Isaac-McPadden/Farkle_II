@@ -67,7 +67,9 @@ class FarklePlayer:
     n_smart_five_dice: int = 0
     smart_one_uses: int = 0
     n_smart_one_dice: int = 0
-    n_hot_dice: int = 0
+    hot_dice_opportunities: int = 0
+    actual_hot_dice_continuations: int = 0
+    automatic_hot_dice_continuations: int = 0
     strategy_str: str = field(init=False, repr=False)
 
     def __post_init__(self):
@@ -232,10 +234,15 @@ class FarklePlayer:
         dice = 6
         turn_score = 0
         rolls_this_turn = 0
+        hot_dice_pending = False
 
         while dice > 0:
             if rolls_this_turn >= ROLL_LIMIT:
                 raise RuntimeError(f"Turn exceeded {ROLL_LIMIT} rolls - aborting.")
+            if hot_dice_pending:
+                self.actual_hot_dice_continuations += 1
+                if self.strategy.auto_hot_dice:
+                    self.automatic_hot_dice_continuations += 1
             roll = self._roll(dice)
             rolls_this_turn += 1
             pts, dice, bust = self._score_roll(roll, turn_score)
@@ -244,6 +251,9 @@ class FarklePlayer:
                 break
 
             turn_score += pts
+            hot_dice_pending = pts > 0 and dice == 6
+            if hot_dice_pending:
+                self.hot_dice_opportunities += 1
 
             if not self._should_continue(
                 turn_score=turn_score,
@@ -253,8 +263,6 @@ class FarklePlayer:
                 target_score=target_score,
             ):
                 break
-            if self.strategy.auto_hot_dice and dice == 6:
-                self.n_hot_dice += 1
 
         # After leaving the loop, check if this is our “entry turn"
         # (we need ≥500 to get on the board)
@@ -378,8 +386,12 @@ class PlayerStats:
         Counts for Smart-5 heuristic usage and dice removed.
     smart_one_uses, n_smart_one_dice
         Counts for Smart-1 heuristic usage and dice removed.
-    hot_dice
-        Number of hot-dice rerolls.
+    hot_dice_opportunities
+        Positive rolls that reset the next roll to six dice, including before banking.
+    actual_hot_dice_continuations
+        Six-dice rolls started after a reset in the same turn.
+    automatic_hot_dice_continuations
+        Actual continuations with the auto-hot-dice flag enabled, including compulsory rolls.
     hit_max_rounds
         Flag indicating the safety cap (``max_rounds``) aborted the game.
     """
@@ -396,7 +408,9 @@ class PlayerStats:
     n_smart_five_dice: int = 0
     smart_one_uses: int = 0
     n_smart_one_dice: int = 0
-    hot_dice: int = 0
+    hot_dice_opportunities: int = 0
+    actual_hot_dice_continuations: int = 0
+    automatic_hot_dice_continuations: int = 0
     hit_max_rounds: bool = False
 
 
@@ -498,7 +512,9 @@ class FarkleGame:
                 n_smart_five_dice=player.n_smart_five_dice,
                 smart_one_uses=player.smart_one_uses,
                 n_smart_one_dice=player.n_smart_one_dice,
-                hot_dice=player.n_hot_dice,
+                hot_dice_opportunities=player.hot_dice_opportunities,
+                actual_hot_dice_continuations=player.actual_hot_dice_continuations,
+                automatic_hot_dice_continuations=player.automatic_hot_dice_continuations,
                 hit_max_rounds=self.max_rounds_hit,
             )
 

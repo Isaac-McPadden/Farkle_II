@@ -15,7 +15,14 @@ import pyarrow as pa
 from farkle.utils.strategy_ids import STRATEGY_ID_ARROW_TYPE
 
 OUTCOME_SCHEMA_VERSION: Final[int] = 2
-TOURNAMENT_METHOD_VERSION: Final[int] = 2
+# Tournament v3 adds hot-dice observations to the row and checkpoint schemas.
+# Outcome classification remains v2.
+TOURNAMENT_METHOD_VERSION: Final[int] = 3
+HOT_DICE_FIELDS: Final = (
+    "hot_dice_opportunities",
+    "actual_hot_dice_continuations",
+    "automatic_hot_dice_continuations",
+)
 
 # ---------- static pieces -------------------------------------------------
 _NULLABLE_STRING_LIST: Final[pa.ListType] = pa.list_(pa.field("item", pa.string(), nullable=True))
@@ -44,7 +51,7 @@ _BASE_FIELDS: Final[list[pa.Field]] = [
 _SEAT_TEMPLATE: Final[dict[str, tuple[pa.DataType, bool]]] = {
     "score": (pa.int32(), False),
     "farkles": (pa.int16(), False),
-    "rolls": (pa.int16(), False),
+    "rolls": (pa.int32(), False),
     "highest_turn": (pa.int16(), False),
     "strategy": (STRATEGY_ID_ARROW_TYPE, False),
     "rank": (pa.int8(), True),
@@ -53,7 +60,7 @@ _SEAT_TEMPLATE: Final[dict[str, tuple[pa.DataType, bool]]] = {
     "n_smart_five_dice": (pa.int16(), False),
     "smart_one_uses": (pa.int16(), False),
     "n_smart_one_dice": (pa.int16(), False),
-    "hot_dice": (pa.int16(), False),  # counts of hot-dice used this game
+    **{field: (pa.int32(), False) for field in HOT_DICE_FIELDS},
     "n_turns": (pa.int16(), False),
     "hit_max_rounds": (pa.bool_(), False),
     # add/remove seat-level cols here once
@@ -77,7 +84,7 @@ def expected_schema_for(n_players: int) -> pa.Schema:
 
 
 def raw_simulation_schema_for(n_players: int) -> pa.Schema:
-    """Return the typed outcome-schema-v2 schema for persisted simulation rows."""
+    """Return the typed current tournament schema for persisted simulation rows."""
 
     if n_players < 1:
         raise ValueError("n_players must be positive")
@@ -87,6 +94,22 @@ def raw_simulation_schema_for(n_players: int) -> pa.Schema:
         for suffix, (dtype, nullable) in _SEAT_TEMPLATE.items()
     ]
     return pa.schema([*_BASE_FIELDS, *seat_fields])
+
+
+def project_seat_hot_dice(table: pa.Table, seat: int) -> pa.Table:
+    """Read current or historical seat counts without upgrading historical rows."""
+    names = [f"P{seat}_{field}" for field in HOT_DICE_FIELDS]
+    present = [name in table.column_names for name in names]
+    legacy = f"P{seat}_hot_dice"
+    columns: list[pa.Array | pa.ChunkedArray]
+    if all(present) and legacy not in table.column_names:
+        columns = [table.column(name) for name in names]
+    elif not any(present) and legacy in table.column_names:
+        missing = pa.nulls(table.num_rows, type=pa.int32())
+        columns = [missing, missing, table.column(legacy).cast(pa.int32())]
+    else:
+        raise ValueError(f"Incomplete or ambiguous hot-dice schema for seat {seat}")
+    return pa.Table.from_arrays(columns, names=list(HOT_DICE_FIELDS))
 
 
 _PNUM_RE = re.compile(r"^P(\d+)_")  # Regex for P<X>_

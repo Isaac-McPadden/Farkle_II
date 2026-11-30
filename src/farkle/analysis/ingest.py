@@ -61,6 +61,7 @@ from farkle.utils.partitioned_stage import (
 from farkle.utils.random import RNG_SCHEME_VERSION, RandomPurpose
 from farkle.utils.release_identity import CapturedV3Inputs, _source_role, is_v3_config
 from farkle.utils.schema_helpers import (
+    HOT_DICE_FIELDS,
     OUTCOME_SCHEMA_VERSION,
     TOURNAMENT_METHOD_VERSION,
     raw_simulation_schema_for,
@@ -394,7 +395,7 @@ def _validate_batch(table: pa.Table, shard: _RowShard, path: Path) -> None:
         *(
             f"P{seat}_{field}"
             for seat in range(1, shard.k + 1)
-            for field in ("strategy", "score", "hit_max_rounds")
+            for field in ("strategy", "score", "hit_max_rounds", *HOT_DICE_FIELDS)
         ),
     )
     for name in required:
@@ -437,6 +438,14 @@ def _validate_batch(table: pa.Table, shard: _RowShard, path: Path) -> None:
         [_numeric(table, f"P{seat}_strategy") for seat in range(1, shard.k + 1)]
     )
     for seat in range(1, shard.k + 1):
+        opportunities, actual, automatic = (
+            _numeric(table, f"P{seat}_{field}") for field in HOT_DICE_FIELDS
+        )
+        _first_error(
+            path,
+            f"simulation row P{seat} has inconsistent hot-dice counts",
+            (automatic < 0) | (automatic > actual) | (actual > opportunities),
+        )
         _first_error(
             path,
             f"simulation row P{seat}_strategy must be within [0, 2147483647]",

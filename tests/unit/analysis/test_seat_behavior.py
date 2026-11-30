@@ -26,6 +26,7 @@ def _game(*, stopped=False):
     for s, score, turns in ((1, 100, 2), (2, 60, 4)):
         row.update({f"P{s}_strategy": 7, f"P{s}_score": score, f"P{s}_n_turns": turns})
         row.update({f"P{s}_{n}": 2 for n in sb.BEHAVIORS})
+    row.update(P1_actual_hot_dice_continuations=1, P1_automatic_hot_dice_continuations=0)
     return row
 
 
@@ -46,6 +47,9 @@ def test_repeated_strategy_is_two_exposures_and_one_game():
     assert values["mean_highest_turn"]["estimate"] == 2
     assert "highest_turn_per_turn" not in values
     assert values["smart_one_dice_per_use"]["estimate"] == 1
+    assert values["hot_dice_opportunities_per_turn"]["estimate"] == pytest.approx(4 / 6)
+    assert values["actual_hot_dice_continuations_per_turn"]["estimate"] == pytest.approx(3 / 6)
+    assert values["automatic_hot_dice_continuations_per_exposure"]["estimate"] == 1
 
 
 @pytest.mark.parametrize(
@@ -216,7 +220,7 @@ def test_equal_k_zero_completed_support_and_missing_k(tmp_path):
             producer="test",
             scope="by_k",
             source_scope="by_k",
-            operation="seat_behavior_v1",
+            operation="seat_behavior_v2",
             consistency_columns=sb.OPPORTUNITY_SCHEMA.names,
             player_counts=[k],
             required_player_counts=[k],

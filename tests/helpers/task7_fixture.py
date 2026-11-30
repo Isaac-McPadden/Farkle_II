@@ -71,7 +71,7 @@ def publish_task7_reporting_fixture(cfg: AppConfig, *, include_authorization: bo
         publish(
             cfg.seat_behavior_summaries_path(k),
             pa.Table.from_pylist(rows, schema=Q7),
-            "seat_behavior_v1",
+            "seat_behavior_v2",
             k,
         )
         common = {"root_seed": root, "k": k, "completed_games": 1, "status": "ok"}
@@ -101,7 +101,7 @@ def publish_task7_reporting_fixture(cfg: AppConfig, *, include_authorization: bo
         publish(
             cfg.turn_opportunity_path(k),
             pa.Table.from_pylist(opportunities, schema=OPPORTUNITY_SCHEMA),
-            "seat_behavior_v1",
+            "seat_behavior_v2",
             k,
         )
         manifest = build_strategy_manifest(

@@ -189,13 +189,27 @@ def _method_versions(
             "hgb_fold_construction_version": hgb_feat.HGB_FOLD_CONSTRUCTION_VERSION,
             "parameter_response_method_version": 1,
         }
+    metrics_versions: dict[str, int] = {}
+    if stage_key == "metrics":
+        from farkle.analysis.all_player_metrics import ALL_PLAYER_BATCH_METHOD_VERSION
+        from farkle.analysis.seat_behavior import METHOD_VERSION as SEAT_BEHAVIOR_METHOD_VERSION
+
+        metrics_versions = {
+            "all_player_batch_method_version": ALL_PLAYER_BATCH_METHOD_VERSION,
+            "seat_behavior_method_version": SEAT_BEHAVIOR_METHOD_VERSION,
+        }
+    reporting_versions: dict[str, int] = {}
+    if stage_key == "reporting":
+        from farkle.analysis.behavior_reporting import BEHAVIOR_REPORT_METHOD_VERSION
+
+        reporting_versions = {"behavior_report_method_version": BEHAVIOR_REPORT_METHOD_VERSION}
     stage_versions = {
         "simulation": {"tournament_method_version": TOURNAMENT_METHOD_VERSION},
         "ingest": ingest_versions,
         "metrics": {
             "outcome_distribution_method_version": OUTCOME_METHOD_VERSION,
             "outcome_precision_method_version": 1,
-            "seat_behavior_method_version": 1,
+            **metrics_versions,
             "turn_opportunity_method_version": 1,
         },
         "rng_diagnostics": {
@@ -223,6 +237,7 @@ def _method_versions(
             "analysis_guide_method_version": 1,
             "migration_report_version": 3,
             "reporting_method_version": 2,
+            **reporting_versions,
         },
     }
     versions.update(stage_versions.get(stage_key, {}))
