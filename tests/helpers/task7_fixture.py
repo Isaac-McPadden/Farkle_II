@@ -17,25 +17,10 @@ from farkle.utils.artifacts import write_parquet_artifact_atomic
 def publish_task7_reporting_fixture(cfg: AppConfig, *, include_authorization: bool = True) -> None:
     """Publish labeled tiny deterministic products; this is not a producer oracle."""
 
-    def publish(path, table, operation, k=None):
-        metadata = make_artifact_sidecar(
-            cfg,
-            path,
-            producer="test_task7_fixture",
-            scope="across_k" if k is None else "by_k",
-            source_scope="synthetic_fixture",
-            operation=operation,
-            conditioning="synthetic_structural_fixture",
-            consistency_columns=table.schema.names,
-            player_counts=cfg.sim.n_players_list if k is None else [k],
-            required_player_counts=cfg.sim.n_players_list if k is None else [k],
-            missing_cell_policy="fail",
-        )
-        write_parquet_artifact_atomic(table, path, sidecar=metadata)
-
     ks = sorted(set(cfg.sim.n_players_list))
     root = cfg.sim.seed
-    publish(
+    _publish(
+        cfg,
         cfg.turn_opportunity_equal_k_path(),
         pa.Table.from_pylist(
             [
@@ -68,7 +53,8 @@ def publish_task7_reporting_fixture(cfg: AppConfig, *, include_authorization: bo
             for c in ("completed", "all_attempted")
             for r in summary_rows(root, k, sid, seat, c, total)
         ]
-        publish(
+        _publish(
+            cfg,
             cfg.seat_behavior_summaries_path(k),
             pa.Table.from_pylist(rows, schema=Q7),
             "seat_behavior_v2",
@@ -98,12 +84,40 @@ def publish_task7_reporting_fixture(cfg: AppConfig, *, include_authorization: bo
                 for s in range(1, k + 1)
             ],
         ]
-        publish(
+        _publish(
+            cfg,
             cfg.turn_opportunity_path(k),
             pa.Table.from_pylist(opportunities, schema=OPPORTUNITY_SCHEMA),
             "seat_behavior_v2",
             k,
         )
+    publish_task7_parameter_fixture(cfg)
+    from tests.helpers.task8_fixture import publish_task8_reporting_fixture
+
+    publish_task8_reporting_fixture(cfg, include_authorization=include_authorization)
+
+
+def _publish(cfg, path, table, operation, k=None):
+    metadata = make_artifact_sidecar(
+        cfg,
+        path,
+        producer="test_task7_fixture",
+        scope="across_k" if k is None else "by_k",
+        source_scope="synthetic_fixture",
+        operation=operation,
+        conditioning="synthetic_structural_fixture",
+        consistency_columns=table.schema.names,
+        player_counts=cfg.sim.n_players_list if k is None else [k],
+        required_player_counts=cfg.sim.n_players_list if k is None else [k],
+        missing_cell_policy="fail",
+    )
+    write_parquet_artifact_atomic(table, path, sidecar=metadata)
+
+
+def publish_task7_parameter_fixture(cfg: AppConfig) -> None:
+    """Supply unrelated reporting inputs when the behavior products are observed."""
+    root = cfg.sim.seed
+    for k in sorted(set(cfg.sim.n_players_list)):
         manifest = build_strategy_manifest(
             [ThresholdStrategy(score_threshold=100 * sid, strategy_id=sid) for sid in (1, 2)]
         ).to_dict("records")
@@ -145,7 +159,8 @@ def publish_task7_reporting_fixture(cfg: AppConfig, *, include_authorization: bo
         for product, path in zip(
             ("one_way", "two_way", "support"), response_paths(cfg, k), strict=True
         ):
-            publish(
+            _publish(
+                cfg,
                 path,
                 pa.Table.from_pylist(
                     [r for p, r in products if p == product], schema=response_schema(product)
@@ -153,10 +168,15 @@ def publish_task7_reporting_fixture(cfg: AppConfig, *, include_authorization: bo
                 "parameter_response_v1",
                 k,
             )
-        publish(
-            cfg.hgb_fold_metrics_path(k), pa.Table.from_pylist(folds), "heldout_fold_diagnostics", k
+        _publish(
+            cfg,
+            cfg.hgb_fold_metrics_path(k),
+            pa.Table.from_pylist(folds),
+            "heldout_fold_diagnostics",
+            k,
         )
-        publish(
+        _publish(
+            cfg,
             cfg.hgb_importance_path(k),
             pa.Table.from_pylist(
                 [
@@ -173,7 +193,3 @@ def publish_task7_reporting_fixture(cfg: AppConfig, *, include_authorization: bo
             "heldout_permutation_importance",
             k,
         )
-
-    from tests.helpers.task8_fixture import publish_task8_reporting_fixture
-
-    publish_task8_reporting_fixture(cfg, include_authorization=include_authorization)

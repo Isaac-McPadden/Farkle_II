@@ -43,6 +43,86 @@ original experiments; disposable workspaces need not survive.
   Statistical advantage, practical dominance and pairwise equivalence are
   independent conclusions. Equivalence is not transitive.
 
+## Phase 6C-B closeout
+
+Phase B began at Phase A revision `a08bc7a3`. The accepted increments were
+`95dcc6e8` for cyclic final challenges and banking precedence, `17a35427`
+for the strategy grid and roster identity, and `48fb97ab` for hot-dice
+instrumentation. The cumulative review checked rule and schema changes along
+the normal publication and recovery paths. It reused the independent scoring,
+roster, compatibility, and scripted game evidence from B1 through B3.
+
+### Bounded integration
+
+The [Phase B witness](../tests/integration/test_phase_b_hot_dice_pipeline.py)
+uses root 41, four seats, an eight-strategy grid with active dice thresholds
+1 and 5, two batches, and eight shuffles. Each arm plays 16 games. Normal
+limits apply except for one declared round-limited attempt. The witness
+compares raw rows, ingest and curated rows, tournament checkpoint metrics,
+all-player statistics, seat behavior, turn opportunity, and the behavior
+section of the report. Synthetic parameter-response and HGB inputs supply
+the unrelated report sections.
+
+The one-worker arm completed normally. The two-worker arm exited after
+writing the final checkpoint data and before publishing its seal. Restarting
+with one worker recovered the previous authenticated aggregate and completed
+without replaying a durable shuffle. Existing row and metric shards retained
+their bytes and modification times.
+
+Both arms published the same eight raw shard hashes and the same Parquet
+bytes through seat behavior and turn opportunity. Each root's outcome and
+behavior receipts authenticated in place. Since Phase A, the outcome
+publication receipt has bound exact local seals and absolute paths. Different
+root directories therefore have different receipt and derived provenance
+hashes.
+
+Across each arm's 64 player exposures, the independent raw reduction counted
+274 opportunities, 241 actual continuations, and 146 automatic continuations.
+The 15 completed games accounted for 271, 239, and 146 of those counts. The
+one round-limited attempt accounted for 3, 2, and 0. Observation counts, sums
+and squares reconciled with the all-player and winner-conditioned aggregates.
+Per-turn and per-exposure numerators and denominators reconciled with the
+published seat summaries and behavior report. The 15 completed games
+triggered from seats 2, 3, and 4 and exercised cyclic wraparound.
+
+A disposable control gave the legacy row shape a current test seal. Ingest
+rejected the incompatible columns and preserved the fixture bytes. Historical
+projection returned null for unavailable opportunities and actual continuations
+and retained the recorded automatic count. The corresponding instrumented row
+returned observed zeros. Earlier B2 and B3 checks cover rejection by historical
+producer and checkpoint identity.
+
+### Phase D and production capacity inputs
+
+The B3 benchmark compared the B2 and B3 physical row schemas on the same
+12-seat data. It wrote 6,144 rows from 384 distinct simulated games, using
+Snappy, 430-row batches, and alternating the schema order across runs.
+Throughput is the median of seven timed atomic Parquet writes from prebuilt
+Arrow batches after a warm-up write for each schema. Decoded size is Arrow
+buffer bytes.
+
+| Metric | B2 | B3 | Change |
+| --- | ---: | ---: | ---: |
+| Compressed Parquet bytes | 1,343,365 | 1,494,080 | +11.2% |
+| Decoded Arrow bytes | 3,303,776 | 4,188,512 | +26.8% |
+| Writer rows per second | 22,184 | 21,091 | −4.9% |
+
+The decoded increment is 144 bytes per 12-seat row, including the wider
+roll counter. Use this increment in batch-memory estimates and retain the
+compressed-size and writer measurements as fixture evidence. Production
+compression, process-tree RSS, and end-to-end throughput still need
+measurement under the production workload and resource policy.
+
+### Phase C handoff
+
+`test_reporting_writes_sidecar_validated_json_markdown_and_plot` fails in
+the synthetic Task 8 fixture. While assembling H2H inputs, publication
+encounters an incomplete frozen H2H plan and correctly refuses replacement.
+B3 reproduced the same failure at the accepted B2 revision. Phase C owns
+repairing the fixture's publication order or completeness. The bounded B4
+witness exercises the affected behavior report through authenticated
+simulation-derived inputs, independently of that fixture.
+
 ## Remediation experiments
 
 Final JSON under `docs/remediation/` and tested benchmark drivers preserve
