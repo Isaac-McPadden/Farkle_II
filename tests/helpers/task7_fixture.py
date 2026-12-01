@@ -40,11 +40,11 @@ def publish_task7_reporting_fixture(cfg: AppConfig, *, include_authorization: bo
         total = {
             **_zero(),
             "exposures": 1,
-            "score_sum": 100,
-            "turns_sum": 1,
+            "score_sum": 600,
+            "turns_sum": 2,
             "rounds_sum": 1,
-            "score_per_turn_sum": 100.0,
-            "score_per_round_sum": 100.0,
+            "score_per_turn_sum": 300.0,
+            "score_per_round_sum": 600.0,
         }
         rows = [
             r

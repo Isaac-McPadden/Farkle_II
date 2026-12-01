@@ -16,16 +16,17 @@ from farkle.utils.arrow_batches import iter_parquet_tables_by_bytes
 from farkle.utils.artifact_contract import validate_artifact_sidecar
 from farkle.utils.schema_helpers import HOT_DICE_FIELDS
 
-BEHAVIOR_REPORT_METHOD_VERSION = 2
+BEHAVIOR_REPORT_METHOD_VERSION = 3
 NOTES = [
     "Terminal behavior is descriptive association, not state-level risk or a causal mechanism.",
     "Primary behavior conditions on completed games; safety-limit and all-attempt views retain separate support.",
     "Points per actual turn uses total score / total turns (turn weighting); mean game points per turn equally weights player-game exposures.",
-    "Score per round is a proxy. The displayed proxy gap is exact mean game return minus mean score per round.",
+    "The absolute proxy gap is game-weighted points per actual turn minus game-weighted points per round. The relative gap divides by the exact game-weighted return and is unavailable when that return is zero or unavailable.",
     "A zero-turn or zero-round safety exposure must have zero score; its game ratio is zero and its zero-denominator count is retained. Completed denominators must be positive.",
     "Rolls, farkles, hot-dice counts and heuristic counts are summarized per turn and per exposure. Highest turn is averaged over exposures. Dice per heuristic use requires a recorded use.",
     "Opportunity counts each completed game once, including self-play. Mean turn range is in turns; turn-share imbalance is descriptive and does not adjust win rates.",
-    "A hot-dice opportunity is a scoring reset to six dice. Actual continuations count subsequent rolls in that turn. Automatic continuations count actual continuations with the auto-hot-dice flag enabled, including compulsory continuation.",
+    "A hot-dice opportunity is a scoring reset to six dice, including one followed by banking. An actual continuation counts when the next six-dice roll starts in the same turn, including a roll that busts. An automatic continuation is an actual continuation taken through the automatic branch, including when continuation is compulsory.",
+    "Historical hot_dice records automatic continuations under the rules of that run. Historical opportunity and actual-continuation counts are unavailable.",
     "The overall opportunity value is an equal-k mean within each root with every configured k and fixed weights; no completed support at any k makes it unavailable.",
     "Equal-k chance correction is mean absolute probability-point advantage over 1/k, not relative lift.",
     "Per-k specialists, equal-k rankings, Pareto membership and maximin performance are distinct descriptive summaries without new significance claims.",
@@ -111,6 +112,21 @@ def task7_summary(cfg: AppConfig, roots: tuple[int, ...]) -> tuple[dict[str, Any
                 }
                 for (c, m), (n, d) in sorted(totals.items())
             ]
+            for conditioning in sorted({c for c, _ in totals}):
+                gap_total, exposures = totals[(conditioning, "round_proxy_gap")]
+                exact_total, exact_exposures = totals[(conditioning, "mean_game_points_per_turn")]
+                if exposures != exact_exposures:
+                    raise ValueError("round proxy gap and exact return differ in exposure support")
+                behavior.append(
+                    {
+                        "conditioning": conditioning,
+                        "metric": "round_proxy_relative_gap",
+                        "numerator": gap_total,
+                        "denominator": exact_total,
+                        "estimate": gap_total / exact_total if exposures and exact_total else None,
+                        "status": "ok" if exposures and exact_total else "no_denominator",
+                    }
+                )
             opportunity = list(_rows(opportunity_path, OPPORTUNITY_SCHEMA, budget))
             if [(r["root_seed"], r["k"], r["seat"]) for r in opportunity] != [
                 (root, k, s) for s in range(k + 1)
@@ -185,13 +201,15 @@ def task7_markdown(summary: dict[str, Any]) -> list[str]:
                 "mean_game_points_per_turn",
                 "mean_game_points_per_round",
                 "round_proxy_gap",
+                "round_proxy_relative_gap",
                 "turn_round_mismatch_rate",
                 "mean_turns",
                 "mean_rounds",
                 "mean_highest_turn",
                 *(f"{field}_per_turn" for field in HOT_DICE_FIELDS),
             ):
-                lines.append(f"| {row['metric']} | {row['estimate']} | {row['denominator']} |")
+                estimate = "Unavailable" if row["estimate"] is None else row["estimate"]
+                lines.append(f"| {row['metric']} | {estimate} | {row['denominator']} |")
         lines += [
             "",
             f"[Seat/strategy behavior, all conditioning strata]({Path(cell['behavior_artifact']).as_posix()}).",

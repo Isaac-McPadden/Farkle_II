@@ -76,6 +76,14 @@ def test_actual_extraction_denominators_and_withheld_precision(rendered):
     assert precision["published_precision_ranges"]["denominator"] == [3, 3]
     assert "fixture_label" in products[str(cfg.rng_preflight_dir() / "publication.json")]["columns"]
     assert guide["run_identity"]["profile"]["production_eligible"] is False
+    benchmark = guide["coverage"]["tournament_win_rate_benchmarks"][0]
+    assert benchmark["declared_chance_benchmark"] == 1 / 2
+    assert benchmark["completion_game_rate"] == 8 / 10
+    assert benchmark["completion_rate_divided_by_k"] == 8 / 20
+    assert benchmark["marginal_interval_status_counts"] == {"model_unverified": 2}
+    assert guide["run_identity"]["statistical_interpretation_version"] == 1
+    assert "Original seat order" in guide["run_identity"]["trueskill_interpretation"]["placements"]
+    assert "## Tournament win-rate benchmarks" in render_guide_markdown(guide)
 
 
 def test_status_exclusions_and_claim_boundaries(rendered):
@@ -103,6 +111,7 @@ def test_status_exclusions_and_claim_boundaries(rendered):
     assert "Matched backgrounds" in questions["A89"]["denominator"]
     assert "B=30 or 100" in questions["A100"]["denominator"]
     assert guide["coverage"]["h2h"]["assumed_alternative"]["target_effect"] == 0.03
+    assert guide["coverage"]["h2h"]["superiority_error_control"] == "nominal_family_wise_holm"
     pair = guide["coverage"]["h2h"]["supporting_pairwise_detail"][0]
     assert pair["simultaneous_interval_width"] == pytest.approx(
         pair["simultaneous_d_high"] - pair["simultaneous_d_low"]
@@ -149,6 +158,7 @@ def test_authenticated_output_completion_and_unchanged_no_force_reuse(rendered):
         sidecar = load_authenticated_sidecar(path)
         assert sidecar.versions.method_versions["analysis_guide_method_version"] == 1
         assert sidecar.versions.method_versions["structure_report_contract_version"] == 11
+        assert sidecar.versions.method_versions["behavior_report_method_version"] == 3
     md_identity = load_authenticated_sidecar(outputs[1])
     assert [s.artifact.location.relative_path for s in md_identity.source_artifacts] == [
         "analysis_guide.json"

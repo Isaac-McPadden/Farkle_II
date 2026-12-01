@@ -33,7 +33,7 @@ from farkle.utils.stage_completion import stage_done_path, stage_is_up_to_date, 
 from farkle.utils.strategy_ids import STRATEGY_ID_ARROW_TYPE
 from farkle.utils.streaming_loop import run_streaming_shard
 
-ALL_PLAYER_BATCH_METHOD_VERSION: Final = 2
+ALL_PLAYER_BATCH_METHOD_VERSION: Final = 3
 ATTEMPT_CONDITIONING: Final[str] = "all_attempted_player_game_exposures_safety_limit_is_loss"
 
 _BEHAVIOR_SUFFIXES: Final[tuple[str, ...]] = (
@@ -401,7 +401,7 @@ def _finish_row(
         values["raw_turn_return_game_weighted_exact_sum"] / exposures if exposures else None
     )
     round_proxy = values["raw_turn_return_round_proxy_sum"] / exposures if exposures else None
-    gap = round_proxy - game_exact if round_proxy is not None and game_exact is not None else None
+    gap = game_exact - round_proxy if game_exact is not None and round_proxy is not None else None
     relative_gap = gap / game_exact if gap is not None and game_exact else None
     row: dict[str, int | float | None] = {
         "root_seed": root_seed,

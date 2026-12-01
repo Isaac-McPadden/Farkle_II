@@ -23,7 +23,10 @@ hand-checkable oracles.
   with stable source-row/seat accumulation over all attempted player-game
   exposures. A safety-limit attempt counts as a loss for every participant; explicit
   completed/safety-limit support; exact turn- and game-denominated returns;
-  rounds proxy, mismatch prevalence, and maximum-round abort exposures. A
+  rounds proxy, mismatch prevalence, and maximum-round abort exposures. The
+  absolute round-proxy gap subtracts game-weighted points per round from
+  game-weighted points per actual turn. The relative gap divides by the exact
+  game-weighted return and is unavailable at zero. A
   zero-turn/zero-round safety attempt has zero game-weighted return and no
   turn-weighted return; completed games still require positive denominators.
 - `analysis/performance.py`: compact memory-mapped root/k count matrices feed
@@ -35,6 +38,13 @@ hand-checkable oracles.
   Bootstrap RNG is owned by root/k/replicate coordinates; fixed replicate-ID
   ranges run in parallel, publish atomic result shards, resume by authenticated
   range, and reduce in global replicate order before final publication.
+- Tournament reports show the declared `1/k` reference, the observed game
+  completion rate, and completion rate divided by `k` for each root/k.
+  Exactly one official win per completed game makes the last quantity the
+  population mean attempted win rate. The separately labeled completed-game
+  win rate divides wins by completed exposures. Observed tournament
+  leadership describes the configured opponent mixture. Direct H2H
+  conclusions apply within the frozen finalist family.
 - Tournament score order compares exact count ratios over complete support.
   The weighted chance reference is common to all strategies in a comparison.
   Equal weights and equal exposures across every k permit integer total wins.
@@ -116,6 +126,8 @@ completed outcomes retain distinct conditioning.
 ## TrueSkill and HGB
 
 - `analysis/run_trueskill.py`: sequential canonical ratings per root/k only.
+  Completed games use official ordinal placements. Original seat order
+  resolves equal losing scores.
 - `analysis/trueskill_screening.py`: complete-cell percentile-rank candidate
   contribution plus tau-zero and order diagnostics. Held-out descriptive scores
   use `mu_softmax_heuristic = softmax(mu / beta)`, explicitly ignore sigma, and
@@ -133,6 +145,11 @@ views, including ratio-of-sums and mean-of-game-ratios actual-turn returns.
 The round proxy gap is exact minus proxy. Opportunity counts games once, uses
 completed turns and fixed equal-k weights separately per root; a k with no
 completed games makes the overall mean unavailable.
+Hot-dice opportunities count scoring resets to six. Actual continuations
+count a subsequent six-dice roll that starts in the same turn. Automatic
+continuations count actual continuations through the automatic branch.
+Historical `hot_dice` records the automatic count under historical rules.
+Historical opportunity and actual-continuation counts are unavailable.
 
 `analysis/parameter_responses.py` uses the all-attempt target and complete
 matched backgrounds, at most 25 levels per feature and three frozen pairs.
@@ -169,6 +186,10 @@ finite-grid associations, not causal effects.
   Power is conditional on reaching completed support. Blocks bind family and
   schedule hashes to stable RNG coordinates; cap authorization/progress is
   mutable state outside the byte-immutable plan and manifest.
+- H2H power targets rejection of zero advantage at the planning alternative
+  given completed support. Practical dominance and equivalence have separate
+  criteria. The Holm family-wise error level and the Bonferroni simultaneous
+  confidence level are nominal under the score-test model.
 - `analysis/h2h_inference.py`: `d_AB = 0.5(q_AB-q_BA)`, constrained-null score
   test, score-inversion intervals, Holm decisions, simultaneous practical
   bounds, independent optional equivalence, and labeled root diagnostics.

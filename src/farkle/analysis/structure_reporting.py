@@ -27,6 +27,14 @@ from farkle.utils.stage_completion import stage_done_path, stage_is_up_to_date, 
 
 _PERFORMANCE_OPERATIONS: Final = {"equal_k_mean", "declared_k_weighted_mean"}
 STRUCTURE_REPORT_CONTRACT_VERSION: Final = 11
+_STATISTICAL_INTERPRETATION_VERSION: Final = 1
+_TRUESKILL_INTERPRETATION: Final = {
+    "placements": "TrueSkill updates use official ordinal placements in completed games. "
+    "Original seat order resolves equal losing scores.",
+    "sigma": "TrueSkill sigma is uncertainty in the model state.",
+    "heldout_predictions": "Held-out softmax(mu / beta) uses the rating means alone. "
+    "It is a heuristic score, with no calibrated win-probability interpretation.",
+}
 
 
 def _rng_evidence_summary(
@@ -184,6 +192,7 @@ def _by_k_vectors(
             games_safety_limit = safety_exposures // k
             if games_attempted != games_completed + games_safety_limit:
                 raise ValueError("report safety counts violate attempted-game conservation")
+            completion_rate = games_completed / games_attempted if games_attempted else None
             safety_cells.append(
                 {
                     "estimate_scope": str(scope),
@@ -192,12 +201,25 @@ def _by_k_vectors(
                     "games_attempted": games_attempted,
                     "games_completed": games_completed,
                     "games_safety_limit": games_safety_limit,
-                    "completion_game_rate": (
-                        games_completed / games_attempted if games_attempted else None
+                    "declared_chance_benchmark": 1.0 / k,
+                    "completion_game_rate": completion_rate,
+                    "completion_rate_divided_by_k": (
+                        completion_rate / k if completion_rate is not None else None
                     ),
                     "safety_limit_game_rate": (
                         games_safety_limit / games_attempted if games_attempted else None
                     ),
+                    "strategy_rate_artifact": str(path),
+                    "marginal_interval_status_counts": {
+                        str(status): int(count)
+                        for status, count in cell["attempted_win_interval_status"]
+                        .value_counts()
+                        .items()
+                    },
+                    "batch_precision_status_counts": {
+                        str(status): int(count)
+                        for status, count in cell["batch_precision_status"].value_counts().items()
+                    },
                 }
             )
         if len(roots) == 2:
@@ -341,7 +363,9 @@ def _claim_lines(report: dict[str, Any]) -> list[str]:
     h2h = report["h2h"]
     robustness = report["robustness"]
     lines = [
-        "Tournament screening leaders are descriptive chance-adjusted score leaders.",
+        "Observed tournament leaders have the highest chance-adjusted attempted-win scores "
+        "against the configured tournament mixture. H2H conclusions describe direct "
+        "two-player evidence among the frozen finalists.",
         f"Pareto membership contains {robustness['pareto_member_count']} strategy configurations.",
         (f"The separate maximin descriptive leader is {robustness['maximin_descriptive_leader']}."),
     ]
@@ -395,8 +419,9 @@ def _h2h_method_notes(cfg: AppConfig, plan: dict[str, Any]) -> list[str]:
         f"null at a balanced-win effect of {100 * plan['target_effect']:g} percentage points, under "
         "the declared seat scenarios and achieved completed-game support. This is not power "
         "to establish practical dominance or equivalence, nor post-hoc power from the observed effect.",
-        f"The superiority family-wise target is {100 * plan['family_alpha']:g}% using Holm. "
-        "Equivalence uses the retained Bonferroni simultaneous interval independently of Holm rejection. "
+        f"The Holm family-wise error level for superiority is nominal at {100 * plan['family_alpha']:g}%. "
+        "The Bonferroni simultaneous bounds have nominal family coverage under the score-test model. "
+        "They determine equivalence independently of Holm rejection. "
         "No single joint family-wise guarantee over all superiority and equivalence declarations is asserted.",
         tolerance,
         "The initial +/-3 percentage-point tolerance is a user-declared compromise between "
@@ -413,6 +438,42 @@ def _h2h_method_notes(cfg: AppConfig, plan: dict[str, Any]) -> list[str]:
         "Unresolved means no statistical advantage, practical dominance, or equivalence conclusion. "
         "Nonviability is reported separately. Display classes append '_and_equivalent' when both "
         "a directional conclusion and equivalence hold; independent flags are authoritative.",
+    ]
+
+
+def _tournament_benchmark_lines(cells: list[dict[str, Any]]) -> list[str]:
+    def percent(value: float | None) -> str:
+        return "Unavailable" if value is None else f"{value:.2%}"
+
+    return [
+        "",
+        "## Tournament win rates and benchmarks",
+        "",
+        "Attempted win probability uses wins divided by attempted player-game exposures. "
+        "Every participant in a safety stop records a loss. The completed-game rate uses "
+        "completed exposures only and is labeled separately in the strategy rate artifacts.",
+        "",
+        "The declared chance benchmark is 1/k. The population mean attempted win rate is "
+        "the completion rate divided by k because each completed game contributes exactly one win.",
+        "",
+        "| Scope | k | Attempts | Completed | Safety stops | Declared 1/k | Completion rate | Completion rate / k | Strategy rates |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+        *[
+            f"| {cell['estimate_scope']} | {cell['k']} | {cell['games_attempted']} | "
+            f"{cell['games_completed']} | {cell['games_safety_limit']} | "
+            f"{percent(cell['declared_chance_benchmark'])} | {percent(cell['completion_game_rate'])} | "
+            f"{percent(cell['completion_rate_divided_by_k'])} | "
+            f"[Artifact](<{Path(cell['strategy_rate_artifact']).as_posix()}>) |"
+            for cell in cells
+        ],
+        "",
+        "Qualified single-strategy, single-root, single-k attempted win rates have pointwise "
+        "95% exact binomial intervals. Combined estimates and joint batch resampling are "
+        "descriptive diagnostics. Unavailable precision is recorded separately from observed "
+        "zero wins and missing exposure.",
+        "",
+        "Tournament positions compare exact weighted win ratios. Fixed-size selection and display "
+        "break exact ties by ascending numeric strategy ID. Shared ranks preserve ties in agreement statistics.",
     ]
 
 
@@ -461,8 +522,6 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- Declared k weights: `{support['k_weights']}`",
         f"- Controls: `{family['controls']}`",
         f"- H2H role: `{h2h['role']}`",
-        "- Tournament performance is unconditional; H2H is conditioned on frozen finalist selection.",
-        "- Qualified single-strategy, single-root, single-k attempted win rates have pointwise exact binomial bounds in the per-k performance artifacts. Combined rates and batch comparisons are descriptive.",
         (
             "- Tournament safety-limit games: "
             f"`{report.get('safety_limits', {}).get('games_safety_limit', 'unavailable')}` of "
@@ -476,6 +535,11 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"`{h2h.get('games_safety_limit', 'unavailable')}` safety-limit attempts and "
             f"`{h2h.get('replacement_attempt_count', 'unavailable')}` replacements."
         ),
+        *(
+            _tournament_benchmark_lines(report["safety_limits"]["by_root_k"])
+            if "statistical_interpretation_version" in report
+            else []
+        ),
         "",
         "## Distinct evidence summaries",
         "",
@@ -487,6 +551,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- Common-population rank agreement: `{report['agreement']['rank_agreement']}`",
         f"- Admission counts: `{report['agreement']['admission_counts']}`",
         f"- Selection-conditioned H2H agreement: `{report['agreement']['selection_conditioned_h2h']}`",
+        *[f"- {note}" for note in report.get("trueskill_interpretation", {}).values()],
         "",
         "## H2H decisions",
         "",
@@ -523,7 +588,7 @@ def render_markdown(report: dict[str, Any]) -> str:
             "## Descriptive specialists and robustness",
             "",
             f"- Per-k specialists (absolute probability-point advantage over 1/k): `{report['robustness'].get('per_k_specialists', [])}`.",
-            f"- Equal-k screening leaders: `{report.get('performance', {}).get('screening_score_leaders', [])}`.",
+            f"- Observed tournament score leaders: `{report.get('performance', {}).get('screening_score_leaders', [])}`.",
             f"- Pareto members: `{report['robustness']['pareto_members']}`.",
             f"- Maximin leader: `{report['robustness']['maximin_descriptive_leader']}`.",
             "These summaries describe the finite grid; they are not significance claims.",
@@ -634,8 +699,7 @@ def run(
         root_h2h_path, operation="fixed_root_h2h_agreement_diagnostic"
     )
     _trueskill, trueskill_sidecar = _read_frame(
-        trueskill_path,
-        operation="equal_root_k_percentile_mean" if len(roots) == 2 else "equal_k_percentile_mean",
+        trueskill_path, operation="equal_root_k_percentile_mean"
     )
     performance, performance_sidecar, score_column = _performance_frame(performance_path, roots)
     expected_seed_scope = "both_roots_combined" if len(roots) == 2 else "single_root"
@@ -797,6 +861,8 @@ def run(
     h2h_replacements = int(h2h_counts["replacement_attempt_count"].sum())
     report: dict[str, Any] = {
         "report_contract_version": STRUCTURE_REPORT_CONTRACT_VERSION,
+        "statistical_interpretation_version": _STATISTICAL_INTERPRETATION_VERSION,
+        "trueskill_interpretation": _TRUESKILL_INTERPRETATION,
         "rng_evidence": rng_evidence,
         "behavior_opportunity_parameters": behavior_summary,
         "profile": resolved_profile_metadata(
@@ -844,6 +910,7 @@ def run(
             "interpretation": "descriptive_complete_support_tournament_screening",
             "primary_rate": "win_rate_per_attempt",
             "chance_delta": "win_rate_per_attempt - 1/k",
+            "completed_only_rate": "win_rate_given_completion",
             "completed_only_rate_role": "diagnostic",
             "strategy_safety_limit_exposures": _records(
                 performance,
@@ -907,7 +974,10 @@ def run(
             "delta_equivalence": cfg.head2head.delta_equivalence,
             "practical_delta": cfg.head2head.practical_delta,
             "superiority_family_alpha": float(power_plan["family_alpha"]),
+            "superiority_error_control": "nominal_family_wise_holm",
+            "simultaneous_bound_coverage": "nominal_family_wise_bonferroni",
             "planned_detection_power": float(power_plan["target_power"]),
+            "planned_detection_target": "reject_zero_advantage_at_planning_alternative_given_completed_support",
             "planned_worst_scenario_power": float(power_plan["worst_scenario_achieved_power"]),
             "method_notes": _h2h_method_notes(cfg, power_plan),
             "games_attempted": h2h_games_attempted,

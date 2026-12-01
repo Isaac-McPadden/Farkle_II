@@ -403,12 +403,12 @@ def inspect_product(path: Path, budget: int) -> dict[str, Any]:
 # Method descriptions are definitions, not assertions about scientific results.
 METHODS = {
     "performance": {
-        "computation": "W/A and p_k-1/k; descriptive screening order; complete per-k profile, Pareto/maximin from published performance.",
+        "computation": "W/A and p_k-1/k. The declared 1/k benchmark is shown alongside the completion rate and the completion rate divided by k, the population mean attempted win rate. Tournament order uses exact weighted win ratios, ascending numeric IDs for selection ties, and shared ranks for agreement.",
         "estimand": "Win probability against the configured finite tournament mixture and absolute chance-relative advantage.",
         "conditioning": "All attempted player-game exposures; safety attempts count as losses. Completed-only W/C is a separate diagnostic.",
         "denominator": "A attempted exposures; C only for labeled completed diagnostics.",
         "weighting": "Within k use exposure counts; across k use published declared weights (equal-k default); roots retain source weights. Unequal exposure mixing is secondary.",
-        "precision": "Qualified fixed-strategy/root/k attempted win rates have pointwise 95% exact binomial bounds. Batch and shared-vector bootstrap results are diagnostics. Combined rates, ranks, Pareto membership and maximin are descriptive.",
+        "precision": "Qualified fixed-strategy/root/k attempted win rates have pointwise 95% exact binomial bounds. Batch and shared-vector bootstrap results are diagnostics. Zero wins, absent exposure and unavailable precision have distinct meanings.",
     },
     "outcome": {
         "computation": "Exact empirical frequencies; inverse empirical CDF Q(q)=min{x:F(x)>=q} at .05/.25/.50/.75/.95. Recorded winner/ranks remain official; descriptive first ties add no wins.",
@@ -424,10 +424,10 @@ METHODS = {
         "conditioning": "Completed H2H games for inference; attempted support/completion viability separately retained; no-test pairs remain in the multiplicity family.",
         "denominator": "Completed games by pair/root/order; attempted games for completion/safety rates.",
         "weighting": "Equal roots and both seat orders as specified by the immutable power plan; retain q_ab/q_ba and order support.",
-        "precision": "Ordinary and Bonferroni simultaneous effect bounds/widths; configured Holm family alpha for superiority; practical threshold and equivalence tolerance separately. Planned target power applies to the plan's alternative, not observed effects or decisive fronts.",
+        "precision": "Holm superiority and Bonferroni simultaneous bounds use nominal family levels. Planning power concerns rejection of zero advantage at the planning alternative given completed support. Practical dominance and equivalence have separate criteria.",
     },
     "behavior": {
-        "computation": "Published terminal behavior, actual-turn efficiency, round proxy gap/mismatch, seat effects, and once-per-game turn opportunity.",
+        "computation": "Terminal behavior, actual-turn efficiency and once-per-game turn opportunity. Absolute proxy gap is game-weighted exact return minus game-weighted round proxy. Relative gap divides by exact return and is unavailable at zero. Historical hot_dice records automatic continuations. Hot-dice opportunities and actual continuations are unavailable in that historical schema.",
         "estimand": "Descriptive opportunity-normalized behavior and seat-conditioned outcomes; turn opportunity is not a seat-adjusted win estimator.",
         "conditioning": "Completed primary behavior/opportunity; safety_limit and all_attempted views separately labeled. Completed turns/rounds must be positive; safety zero-turn with zero score contributes zero to the game-ratio mean.",
         "denominator": "Points/turn: sum(score)/sum(turns); mean game rate/proxy/gap/mismatch/highest turn: exposures. Count rates: actual turns or exposures. Heuristic dice/use: recorded uses; null without uses. Turn range counts each completed game once; shares divide by all completed seat turns.",
@@ -538,6 +538,7 @@ QUESTION_METRICS = {
         "mean_game_points_per_turn",
         "mean_game_points_per_round",
         "round_proxy_gap",
+        "round_proxy_relative_gap",
         "turn_round_mismatch_rate",
     },
     68: {"mean_rounds", "mean_turns"},
@@ -724,6 +725,8 @@ def build_guide(
         ],
         "authorizations": [p for p in dictionary if p["alias"] == "AUTH"],
         "design_conditioning": report["conditioning"],
+        "statistical_interpretation_version": report["statistical_interpretation_version"],
+        "trueskill_interpretation": report["trueskill_interpretation"],
         "weights": report["support"],
         "rules": {
             "target_score": (
@@ -774,6 +777,7 @@ def build_guide(
             },
             "diagnostics": [p for p in dictionary if p["alias"] in {"PE", "MC", "MR", "PREF"}],
             "behavior_opportunity_parameters": report["behavior_opportunity_parameters"],
+            "tournament_win_rate_benchmarks": report["safety_limits"]["by_root_k"],
             "h2h": h2h,
         },
         "limitations": LIMITATIONS,
@@ -891,6 +895,16 @@ def render_guide_markdown(guide: dict[str, Any]) -> str:
             }
         ),
     ]
+    if benchmarks := guide["coverage"].get("tournament_win_rate_benchmarks"):
+        lines += [
+            "## Tournament win-rate benchmarks",
+            "",
+            "The declared 1/k benchmark remains the scoring reference. The observed population mean "
+            "attempted win rate is the completion rate divided by k. Per-strategy evidence labels "
+            "attempted and completed-game rates separately.",
+            "",
+            *_render_value(benchmarks),
+        ]
     for group in guide["question_groups"]:
         lines += [f"## {group['heading_cell']}: {group['title']}", ""]
         if group["heading_cell"] == "A36":

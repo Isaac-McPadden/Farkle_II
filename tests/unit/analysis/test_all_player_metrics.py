@@ -207,7 +207,9 @@ def test_all_player_turn_returns_include_zero_score_turns(tmp_path: Path) -> Non
     assert strategy_20["turn_return_turn_weighted"] == pytest.approx(130 / 7)
     assert strategy_20["turn_return_game_weighted_exact"] == pytest.approx((50 / 3 + 20) / 2)
     assert strategy_20["turn_return_round_proxy"] == pytest.approx(22.5)
-    assert strategy_20["round_proxy_gap"] == pytest.approx(22.5 - (50 / 3 + 20) / 2)
+    exact = (50 / 3 + 20) / 2
+    assert strategy_20["round_proxy_gap"] == pytest.approx(exact - 22.5)
+    assert strategy_20["round_proxy_relative_gap"] == pytest.approx((exact - 22.5) / exact)
     assert strategy_20["turn_round_mismatch_prevalence"] == pytest.approx(0.5)
     assert strategy_20["raw_rank_observations"] == 2
     assert strategy_20["raw_rank_sum"] == pytest.approx(3)
@@ -227,13 +229,57 @@ def test_all_player_turn_returns_include_zero_score_turns(tmp_path: Path) -> Non
                     "exposure_denominator": "player_game_exposure",
                     "completed_diagnostic_denominator": "completed_player_game_exposure",
                     "safety_limit_numerator": "safety_limit_player_game_exposure",
-                    "all_player_batch_method_version": 2,
+                    "all_player_batch_method_version": 3,
                     "outcome_schema_version": 2,
                     "tournament_method_version": TOURNAMENT_METHOD_VERSION,
                 },
             },
         },
     )
+
+
+def test_round_proxy_gap_uses_game_weighting_and_matches_seat_summary(tmp_path: Path) -> None:
+    from farkle.analysis.seat_behavior import _zero, summary_rows
+
+    cfg = _cfg(tmp_path)
+    _write_source(
+        cfg,
+        [
+            _game_row(
+                shuffle_index=0,
+                winner_seat="P1",
+                n_rounds=1,
+                p1=_exposure_values(10, 600, 2, 1),
+                p2=_exposure_values(20, 0, 1, 2),
+            ),
+            _game_row(
+                shuffle_index=1,
+                winner_seat="P1",
+                n_rounds=3,
+                p1=_exposure_values(30, 120, 3, 1),
+                p2=_exposure_values(20, 60, 4, 2),
+            ),
+        ],
+    )
+    rows = {
+        row["strategy"]: row
+        for row in pq.read_table(build_all_player_batch_metrics(cfg, 2)).to_pylist()
+    }
+    assert rows[10]["round_proxy_gap"] == -300
+    assert rows[10]["round_proxy_relative_gap"] == -1.0
+    assert rows[20]["raw_player_game_exposures"] == 2
+    assert rows[20]["turn_return_turn_weighted"] == 12
+    assert rows[20]["turn_return_game_weighted_exact"] == 7.5
+    assert rows[20]["turn_return_round_proxy"] == 10
+    assert rows[20]["round_proxy_gap"] == -2.5
+    assert rows[20]["round_proxy_relative_gap"] == pytest.approx(-1 / 3)
+
+    seat_values = {**_zero(), "exposures": 2, "score_per_turn_sum": 15, "score_per_round_sum": 20}
+    by_metric = {
+        row["metric"]: row["estimate"]
+        for row in summary_rows(7, 2, 20, 2, "all_attempted", seat_values)
+    }
+    assert by_metric["round_proxy_gap"] == rows[20]["round_proxy_gap"]
 
 
 def test_manifest_authenticates_before_all_player_completion(
@@ -467,6 +513,8 @@ def test_all_player_metrics_accept_zero_turn_safety_limit_as_attempted_loss(
         assert metric["raw_n_turns_sum"] == 0
         assert metric["turn_return_turn_weighted"] is None
         assert metric["turn_return_game_weighted_exact"] == 0
+        assert metric["round_proxy_gap"] == 0
+        assert metric["round_proxy_relative_gap"] is None
         assert metric["turn_return_round_proxy"] == 0
 
 
