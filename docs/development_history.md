@@ -43,6 +43,42 @@ original experiments; disposable workspaces need not survive.
   Statistical advantage, practical dominance and pairwise equivalence are
   independent conclusions. Equivalence is not transitive.
 
+## Phase 6C-C closeout
+
+The statistical review compared `2083b48a`, `bc017b6d`, `d14fb9e8`, and
+`bd3575c5` against the Phase B closeout at `71c003d0`. The review traced
+corrected score bounds through H2H decisions and dominance, marginal and
+joint precision through performance products, exact order through finalist
+admission and agreement, and the signed round-proxy gap through reporting.
+Simulation, the strategy roster, frozen H2H scheduling, and the TrueSkill
+method were unchanged. The earlier historical comparisons and
+[rare-event calibration](remediation/phase6c_c2_calibration.md) were reused.
+
+The [bounded witness](../tests/integration/test_phase_c_statistical_pipeline.py)
+uses four strategies, one root, two seats, two batches, and eight hand-written
+tournament rows. Five attempts completed. The report and guide publish 50%
+for the declared `1/k` benchmark, 62.5% completion, and 31.25% completion
+divided by `k`. Strategies 2 and 10 share first rank. The top-one win-rate
+contribution selects 2. Strategy 11 has 0 wins in 4 attempts with a 95%
+marginal upper bound of 0.6023646356. Its unoccupied seat has zero exposure
+and no estimate. The batch interval is unavailable for its constant win
+vector, and joint resampling retains a diagnostic label. The batch return
+gap is −300 and −1.0 relative for the 600-point case, and the all-attempt
+report aggregate is −243.75 and −1.0 relative.
+
+The synthetic H2H plan authenticates three frozen finalists and six ordered
+blocks of 154 completions each. Fixed counts produce two Holm superiority
+decisions, two practical-dominance edges, and one equivalent pair. The
+independent likelihood inversion gives balanced simultaneous bounds of
+about [0.2300754365, 0.3533835324] for both dominant pairs and
+[−0.0228080716, 0.0228080716] for the equivalent pair. The largest absolute
+endpoint difference across the two confidence levels is below `5e-16` for
+this witness. These bounds apply to the fixture's configured margins. The
+witness checks v3 scientific identities and warm reuse of output bytes and
+sidecars. It uses synthetic rating, HGB, and RNG reporting inputs where those
+analyses are outside the closeout. It leaves full release qualification and
+the separate TrueSkill pilot pending.
+
 ## Phase 6C-B closeout
 
 Phase B began at Phase A revision `a08bc7a3`. The accepted increments were
