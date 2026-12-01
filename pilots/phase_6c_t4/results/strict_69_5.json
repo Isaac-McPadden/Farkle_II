@@ -1,0 +1,795 @@
+{
+  "identity": {
+    "method": "trueskill-0.4.5-zero-margin-ordinal",
+    "source": {
+      "source_sha256": "7eff8f613934ba16fc68e6f2e6cd83bda8bb201778fbe20609812c8e4b78b553",
+      "parquet_sha256": "d9155625147dc1147c7eaea7ccfda78c9788094034c72b7b4a44c9522b918cb0"
+    },
+    "environment": {
+      "trueskill": "0.4.5",
+      "beta": 4.166667,
+      "tau": 0.1,
+      "draw_probability": 0,
+      "prior_mu": 25,
+      "prior_sigma": 8.333333333333334
+    },
+    "replay_sha256": "828f932c85c5a005342bc021c827231ebb931d475e5458cd1dbcff1ee51a2320",
+    "candidate_sha256": null,
+    "retained_config_sha256": "6a7e2f14d07c36e0af0e9ccedc046a38230d1df195e7806cf264164fae613f86"
+  },
+  "root": 69,
+  "k": 5,
+  "attempted": 14400,
+  "completed": 14400,
+  "excluded": 0,
+  "exact_baseline": true,
+  "published_max_abs_difference": {
+    "mu": 0.0,
+    "sigma": 0.0
+  },
+  "strategies": [
+    {
+      "strategy": 0,
+      "mu": 7.646255173212709,
+      "sigma": 1.1344190672394676,
+      "variance": 1.2869066201164638,
+      "wins": 0,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 1,
+      "mu": 7.975333918822491,
+      "sigma": 1.0869929752842487,
+      "variance": 1.1815537283173032,
+      "wins": 0,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 2,
+      "mu": 26.954782174115145,
+      "sigma": 0.7318789400897824,
+      "variance": 0.5356467829469432,
+      "wins": 203,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 3,
+      "mu": 27.693916071276757,
+      "sigma": 0.7298476289218383,
+      "variance": 0.5326775614428294,
+      "wins": 264,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 4,
+      "mu": 20.449485866622577,
+      "sigma": 0.7761516753545818,
+      "variance": 0.6024114231557243,
+      "wins": 35,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 5,
+      "mu": 20.2522428485663,
+      "sigma": 0.7868929522795639,
+      "variance": 0.619200518347248,
+      "wins": 24,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 6,
+      "mu": 27.859949889796926,
+      "sigma": 0.7335414881004013,
+      "variance": 0.5380831147645512,
+      "wins": 228,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 7,
+      "mu": 28.386385211262894,
+      "sigma": 0.7332842802151264,
+      "variance": 0.537705835610616,
+      "wins": 264,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 8,
+      "mu": 26.123011476996844,
+      "sigma": 0.7364298434311868,
+      "variance": 0.5423289142960823,
+      "wins": 143,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 9,
+      "mu": 25.071898904799987,
+      "sigma": 0.7381835772201861,
+      "variance": 0.5449149936775904,
+      "wins": 153,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 10,
+      "mu": 28.21114691682547,
+      "sigma": 0.7342292411881943,
+      "variance": 0.5390925786157916,
+      "wins": 248,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 11,
+      "mu": 27.554616307029864,
+      "sigma": 0.7334604815941064,
+      "variance": 0.5379642780602585,
+      "wins": 270,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 12,
+      "mu": 26.68139728431724,
+      "sigma": 0.7343088424656528,
+      "variance": 0.5392094761232469,
+      "wins": 199,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 13,
+      "mu": 27.913936012768815,
+      "sigma": 0.7363650517276573,
+      "variance": 0.5422334894058755,
+      "wins": 249,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 14,
+      "mu": 27.572284020803224,
+      "sigma": 0.7322651946086942,
+      "variance": 0.5362123152353088,
+      "wins": 238,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 15,
+      "mu": 28.869009467784327,
+      "sigma": 0.7346672569226492,
+      "variance": 0.5397359783942499,
+      "wins": 281,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 16,
+      "mu": 27.794970872348276,
+      "sigma": 0.7313010655647735,
+      "variance": 0.5348012484961732,
+      "wins": 222,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 17,
+      "mu": 27.620600043590358,
+      "sigma": 0.7348153988979237,
+      "variance": 0.5399536704575147,
+      "wins": 267,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 18,
+      "mu": 28.236989254137683,
+      "sigma": 0.731588627960783,
+      "variance": 0.5352219205615408,
+      "wins": 229,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 19,
+      "mu": 27.682701522681413,
+      "sigma": 0.7328630460553937,
+      "variance": 0.53708824427359,
+      "wins": 225,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 20,
+      "mu": 7.300906094970134,
+      "sigma": 1.1385831939992852,
+      "variance": 1.2963716896576138,
+      "wins": 0,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 21,
+      "mu": 7.836130620668466,
+      "sigma": 1.076292145665626,
+      "variance": 1.1584047828215172,
+      "wins": 0,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 22,
+      "mu": 27.561621453196203,
+      "sigma": 0.7287330699468378,
+      "variance": 0.5310518872341429,
+      "wins": 229,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 23,
+      "mu": 28.17652411872625,
+      "sigma": 0.735650689788257,
+      "variance": 0.5411819373859383,
+      "wins": 263,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 24,
+      "mu": 19.067245400690577,
+      "sigma": 0.8018883367891153,
+      "variance": 0.6430249046784137,
+      "wins": 32,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 25,
+      "mu": 21.11189000501536,
+      "sigma": 0.7696742268759557,
+      "variance": 0.5923984155171,
+      "wins": 25,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 26,
+      "mu": 27.268560084184006,
+      "sigma": 0.7362903161491134,
+      "variance": 0.5421234296549614,
+      "wins": 222,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 27,
+      "mu": 28.260983102749698,
+      "sigma": 0.7267488816812869,
+      "variance": 0.5281639370250012,
+      "wins": 256,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 28,
+      "mu": 24.66744327665454,
+      "sigma": 0.7342687853954729,
+      "variance": 0.5391506492061431,
+      "wins": 97,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 29,
+      "mu": 25.45142297048273,
+      "sigma": 0.7320605415332985,
+      "variance": 0.5359126364700262,
+      "wins": 166,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 30,
+      "mu": 26.443536409148987,
+      "sigma": 0.731950292104146,
+      "variance": 0.5357512301113446,
+      "wins": 200,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 31,
+      "mu": 28.51967936250091,
+      "sigma": 0.7375490048695872,
+      "variance": 0.5439785345841184,
+      "wins": 273,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 32,
+      "mu": 26.2829187092442,
+      "sigma": 0.7327868736785604,
+      "variance": 0.5369766022355985,
+      "wins": 198,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 33,
+      "mu": 26.994611056328147,
+      "sigma": 0.7305218932924038,
+      "variance": 0.5336622365795182,
+      "wins": 235,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 34,
+      "mu": 26.57469325443639,
+      "sigma": 0.7291233375988059,
+      "variance": 0.5316208414312222,
+      "wins": 232,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 35,
+      "mu": 28.32535058350126,
+      "sigma": 0.7382711286494181,
+      "variance": 0.5450442593972857,
+      "wins": 270,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 36,
+      "mu": 26.296498437341867,
+      "sigma": 0.7304747751367463,
+      "variance": 0.5335933971110801,
+      "wins": 220,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 37,
+      "mu": 28.499973090044566,
+      "sigma": 0.732492717134471,
+      "variance": 0.5365455806550401,
+      "wins": 266,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 38,
+      "mu": 27.00569406825273,
+      "sigma": 0.733557044647185,
+      "variance": 0.5381059377515122,
+      "wins": 230,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 39,
+      "mu": 27.282979603938042,
+      "sigma": 0.732658481878223,
+      "variance": 0.5367884510681025,
+      "wins": 241,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 40,
+      "mu": 8.37080892852314,
+      "sigma": 1.0803554219637441,
+      "variance": 1.1671678377664596,
+      "wins": 0,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 41,
+      "mu": 6.34513083334566,
+      "sigma": 1.1041187567818485,
+      "variance": 1.2190782290774946,
+      "wins": 0,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 42,
+      "mu": 27.57573754583183,
+      "sigma": 0.7288456501688559,
+      "variance": 0.5312159817700624,
+      "wins": 205,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 43,
+      "mu": 28.365389429914423,
+      "sigma": 0.7352737469266585,
+      "variance": 0.5406274829195679,
+      "wins": 247,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 44,
+      "mu": 20.805434274746265,
+      "sigma": 0.7734886988608084,
+      "variance": 0.5982847672653864,
+      "wins": 27,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 45,
+      "mu": 20.877246207066527,
+      "sigma": 0.7804346427759603,
+      "variance": 0.6090782316448408,
+      "wins": 26,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 46,
+      "mu": 26.817285862121828,
+      "sigma": 0.7371624963426153,
+      "variance": 0.5434085460140764,
+      "wins": 177,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 47,
+      "mu": 28.00209982164032,
+      "sigma": 0.7357026455076985,
+      "variance": 0.5412583826070263,
+      "wins": 274,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 48,
+      "mu": 24.381070141639285,
+      "sigma": 0.7395973617420345,
+      "variance": 0.5470042574957779,
+      "wins": 102,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 49,
+      "mu": 24.734094433670137,
+      "sigma": 0.7372401060913873,
+      "variance": 0.5435229740296401,
+      "wins": 152,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 50,
+      "mu": 27.57399164099974,
+      "sigma": 0.7304452064909237,
+      "variance": 0.5335501996855682,
+      "wins": 207,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 51,
+      "mu": 27.40246910691408,
+      "sigma": 0.7284260377683529,
+      "variance": 0.5306044924989018,
+      "wins": 263,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 52,
+      "mu": 27.225988871377467,
+      "sigma": 0.7372192806331135,
+      "variance": 0.5434922677372054,
+      "wins": 183,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 53,
+      "mu": 27.982271173366236,
+      "sigma": 0.7354346685628289,
+      "variance": 0.5408641517241181,
+      "wins": 255,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 54,
+      "mu": 27.23829141341742,
+      "sigma": 0.7324219464870904,
+      "variance": 0.5364419076959382,
+      "wins": 218,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 55,
+      "mu": 28.381210141711062,
+      "sigma": 0.7293653582931315,
+      "variance": 0.5319738258780682,
+      "wins": 256,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 56,
+      "mu": 25.588904071426555,
+      "sigma": 0.7305381736523667,
+      "variance": 0.5336860231633356,
+      "wins": 211,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 57,
+      "mu": 27.448875423458517,
+      "sigma": 0.7278994707862442,
+      "variance": 0.5298376395708944,
+      "wins": 246,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 58,
+      "mu": 27.498844859258913,
+      "sigma": 0.7315467531298926,
+      "variance": 0.535160652014888,
+      "wins": 214,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 59,
+      "mu": 28.186591604080593,
+      "sigma": 0.7376721942317993,
+      "variance": 0.5441602661427575,
+      "wins": 229,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 60,
+      "mu": 6.848879351803723,
+      "sigma": 1.1060257251951275,
+      "variance": 1.2232929047934078,
+      "wins": 0,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 61,
+      "mu": 8.311636208554068,
+      "sigma": 1.0899399577986686,
+      "variance": 1.1879691116061635,
+      "wins": 0,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 62,
+      "mu": 25.61630615513894,
+      "sigma": 0.7294514597685668,
+      "variance": 0.5320994321584931,
+      "wins": 183,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 63,
+      "mu": 27.116503540156348,
+      "sigma": 0.7284541907034547,
+      "variance": 0.5306455079534252,
+      "wins": 241,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 64,
+      "mu": 20.58831867948123,
+      "sigma": 0.7744175293758874,
+      "variance": 0.5997225098046534,
+      "wins": 28,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 65,
+      "mu": 19.239454627599397,
+      "sigma": 0.7945751839742456,
+      "variance": 0.6313497229877063,
+      "wins": 18,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 66,
+      "mu": 26.512724144788095,
+      "sigma": 0.7309130222218084,
+      "variance": 0.5342338460534178,
+      "wins": 186,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 67,
+      "mu": 28.212155355697796,
+      "sigma": 0.732086189423893,
+      "variance": 0.5359501887451962,
+      "wins": 224,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 68,
+      "mu": 25.359354559886746,
+      "sigma": 0.7362640217357489,
+      "variance": 0.5420847097024993,
+      "wins": 133,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 69,
+      "mu": 25.788432532200996,
+      "sigma": 0.7288447891322241,
+      "variance": 0.5312147266451962,
+      "wins": 134,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 70,
+      "mu": 27.64530165784391,
+      "sigma": 0.7366756485771115,
+      "variance": 0.542691011206508,
+      "wins": 218,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 71,
+      "mu": 27.541240183719605,
+      "sigma": 0.7364065924628396,
+      "variance": 0.5422946694227306,
+      "wins": 259,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 72,
+      "mu": 26.424229159853724,
+      "sigma": 0.7396360201722464,
+      "variance": 0.5470614423362397,
+      "wins": 199,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 73,
+      "mu": 26.585466631107472,
+      "sigma": 0.7323842575536852,
+      "variance": 0.5363867007124626,
+      "wins": 227,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 74,
+      "mu": 27.272358155368618,
+      "sigma": 0.7292368608502492,
+      "variance": 0.5317863992227257,
+      "wins": 251,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 75,
+      "mu": 28.241015813835865,
+      "sigma": 0.7355913892374185,
+      "variance": 0.5410946919202354,
+      "wins": 281,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 76,
+      "mu": 27.108686736128096,
+      "sigma": 0.7321666272632019,
+      "variance": 0.5360679700779725,
+      "wins": 221,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 77,
+      "mu": 27.390258756896227,
+      "sigma": 0.7367656312185747,
+      "variance": 0.5428235953449049,
+      "wins": 254,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 78,
+      "mu": 27.767108903005802,
+      "sigma": 0.7365863855804226,
+      "variance": 0.542559503422431,
+      "wins": 228,
+      "attempts": 900,
+      "completed": 900
+    },
+    {
+      "strategy": 79,
+      "mu": 27.14174758816652,
+      "sigma": 0.7268766161152375,
+      "variance": 0.5283496150551383,
+      "wins": 226,
+      "attempts": 900,
+      "completed": 900
+    }
+  ],
+  "shapes": {
+    "1>1>1>1>1": {
+      "count": 12753,
+      "rating_seconds": 12.242901200836059
+    },
+    "1>1>1>2": {
+      "count": 1170,
+      "rating_seconds": 1.1178163001313806
+    },
+    "1>1>2>1": {
+      "count": 195,
+      "rating_seconds": 0.18607130082091317
+    },
+    "1>2>1>1": {
+      "count": 176,
+      "rating_seconds": 0.1669872001511976
+    },
+    "1>1>3": {
+      "count": 93,
+      "rating_seconds": 0.0897766999551095
+    },
+    "1>2>2": {
+      "count": 9,
+      "rating_seconds": 0.008352099976036698
+    },
+    "1>3>1": {
+      "count": 1,
+      "rating_seconds": 0.0008126000175252557
+    },
+    "1>4": {
+      "count": 3,
+      "rating_seconds": 0.002560200053267181
+    }
+  },
+  "holdout": {
+    "log_loss": 1.3977516771113452,
+    "brier": 0.7362255504242586,
+    "accuracy": 0.3128472222222222
+  },
+  "train_games": 11520,
+  "holdout_games": 2880,
+  "wall_seconds": 14.874416299979202,
+  "peak_working_set_mib": 242.96875
+}

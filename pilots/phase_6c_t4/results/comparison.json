@@ -1,0 +1,2051 @@
+{
+  "methods": {
+    "strict": "trueskill-0.4.5-zero-margin-ordinal",
+    "unordered": "phase-6c-t4-effective-zero-margin-unordered-losers-v1"
+  },
+  "ranking_policy": "Phase C exact pooled-root attempt win rates with equal k weights. TrueSkill equally weights root/k mean-rating percentiles. Numeric strategy ID breaks score ties.",
+  "policy_source": "f9d8c9ec",
+  "comparison_code_sha256": "f5719b6258fbc28233aa2f17bee7689c5ae9e40928f721b83d53695e0e694788",
+  "cell_artifact_sha256": {
+    "strict/68/2": "6f8c0d9673dbdf5eb8958cc80958e36de248b4aa3b2c01a4dc2036c56ac56903",
+    "strict/68/4": "1452460145a97fbf69bd52b1ee3a3f103174d203579ed58475d01e2d8492b9cd",
+    "strict/68/5": "9369245c523bd89223721c6d07fd354491b255abda73dbd05c36ca266a574655",
+    "strict/69/2": "30fc12dc59653e79ea286674eedff53df284be56720f384c9ce5fec51d5f0886",
+    "strict/69/4": "7ed8d6f7f0215846fd9b257e53da59ccbd7781fb32a1ab1c29e3dec26fab3aca",
+    "strict/69/5": "61df8af6fee57e4405ca85deea40150d62fa7fc2730a232cac549ca5e388c96a",
+    "unordered/68/2": "9a85ea5d92ac1b522d5bf9ab0aca6b72ba9eed1175d39b6c27dca3911b3b9ef7",
+    "unordered/68/4": "cd00fc788c8997ffd656c4dfd35fc9d7d174370ba9cacaecb2672bda2dd87c60",
+    "unordered/68/5": "9bf07225a46393433a5dba7cadb948f4ca80d0d8d4ee8e649c9638ce6df1501c",
+    "unordered/69/2": "9fd4b2c83589d3aeb8fbfd173b1e66c230a322fe133728feb7f66acbe7ef26cb",
+    "unordered/69/4": "340aa5ca3d5cb88710217e1672b2aef904aff4be83c8c2bffd0242e1ec01495c",
+    "unordered/69/5": "84a7cceca934a1c4c0f5dacb58c41df641322c382cab6e9062280eef8a924fe9"
+  },
+  "cells": {
+    "68/2": {
+      "attempted": 36000,
+      "completed": 35673,
+      "excluded": 327,
+      "mean": {
+        "spearman": 1.0,
+        "kendall": 0.9999999999999999,
+        "max_abs_difference": 0.0,
+        "mean_abs_difference": 0.0
+      },
+      "variance": {
+        "spearman": 1.0,
+        "kendall": 0.9999999999999999,
+        "max_abs_difference": 0.0,
+        "mean_abs_difference": 0.0
+      },
+      "holdout_games": 7135,
+      "strict_holdout": {
+        "log_loss": 0.5059423097861819,
+        "brier": 0.35376817911438335,
+        "accuracy": 0.6925017519271198
+      },
+      "unordered_holdout": {
+        "log_loss": 0.5059423097861819,
+        "brier": 0.35376817911438335,
+        "accuracy": 0.6925017519271198
+      },
+      "strict_wall_seconds": 8.08237779996125,
+      "unordered_wall_seconds": 7.586637999978848
+    },
+    "68/4": {
+      "attempted": 18000,
+      "completed": 17999,
+      "excluded": 1,
+      "mean": {
+        "spearman": 0.9990623534927333,
+        "kendall": 0.9841772151898734,
+        "max_abs_difference": 5.12970729023762,
+        "mean_abs_difference": 0.4352435404203995
+      },
+      "variance": {
+        "spearman": 0.994256915142991,
+        "kendall": 0.9550632911392404,
+        "max_abs_difference": 4.533328101364002,
+        "mean_abs_difference": 0.426456739612698
+      },
+      "holdout_games": 3600,
+      "strict_holdout": {
+        "log_loss": 1.1749085458750044,
+        "brier": 0.6681549887065139,
+        "accuracy": 0.37666666666666665
+      },
+      "unordered_holdout": {
+        "log_loss": 1.1739358029230529,
+        "brier": 0.6680895205291643,
+        "accuracy": 0.37805555555555553
+      },
+      "strict_wall_seconds": 13.912099400011357,
+      "unordered_wall_seconds": 19.03432979999343
+    },
+    "68/5": {
+      "attempted": 14400,
+      "completed": 14400,
+      "excluded": 0,
+      "mean": {
+        "spearman": 0.9978199718706049,
+        "kendall": 0.9734177215189873,
+        "max_abs_difference": 6.561356955068405,
+        "mean_abs_difference": 0.6238770643594386
+      },
+      "variance": {
+        "spearman": 0.990857946554149,
+        "kendall": 0.9367088607594936,
+        "max_abs_difference": 4.28291351265868,
+        "mean_abs_difference": 0.4040340110067347
+      },
+      "holdout_games": 2880,
+      "strict_holdout": {
+        "log_loss": 1.396332342026365,
+        "brier": 0.7353912784750559,
+        "accuracy": 0.29930555555555555
+      },
+      "unordered_holdout": {
+        "log_loss": 1.3955557088415762,
+        "brier": 0.7354469571610817,
+        "accuracy": 0.2982638888888889
+      },
+      "strict_wall_seconds": 15.295539399958216,
+      "unordered_wall_seconds": 28.72841330000665
+    },
+    "69/2": {
+      "attempted": 36000,
+      "completed": 35670,
+      "excluded": 330,
+      "mean": {
+        "spearman": 1.0,
+        "kendall": 0.9999999999999999,
+        "max_abs_difference": 0.0,
+        "mean_abs_difference": 0.0
+      },
+      "variance": {
+        "spearman": 1.0,
+        "kendall": 0.9999999999999999,
+        "max_abs_difference": 0.0,
+        "mean_abs_difference": 0.0
+      },
+      "holdout_games": 7134,
+      "strict_holdout": {
+        "log_loss": 0.49962970401320805,
+        "brier": 0.3481732937377519,
+        "accuracy": 0.7014297729184188
+      },
+      "unordered_holdout": {
+        "log_loss": 0.49962970401320805,
+        "brier": 0.3481732937377519,
+        "accuracy": 0.7014297729184188
+      },
+      "strict_wall_seconds": 8.21847770002205,
+      "unordered_wall_seconds": 7.568645399995148
+    },
+    "69/4": {
+      "attempted": 18000,
+      "completed": 17997,
+      "excluded": 3,
+      "mean": {
+        "spearman": 0.9987576183778716,
+        "kendall": 0.9835443037974683,
+        "max_abs_difference": 5.3389201219580364,
+        "mean_abs_difference": 0.5031485071367501
+      },
+      "variance": {
+        "spearman": 0.9911626816690109,
+        "kendall": 0.9424050632911392,
+        "max_abs_difference": 4.561651579194013,
+        "mean_abs_difference": 0.4154045935162946
+      },
+      "holdout_games": 3600,
+      "strict_holdout": {
+        "log_loss": 1.182010840742156,
+        "brier": 0.6710715780431754,
+        "accuracy": 0.37333333333333335
+      },
+      "unordered_holdout": {
+        "log_loss": 1.180753922686942,
+        "brier": 0.6708621149896107,
+        "accuracy": 0.3725
+      },
+      "strict_wall_seconds": 14.180202900024597,
+      "unordered_wall_seconds": 19.117936700000428
+    },
+    "69/5": {
+      "attempted": 14400,
+      "completed": 14400,
+      "excluded": 0,
+      "mean": {
+        "spearman": 0.9980075011720583,
+        "kendall": 0.9759493670886076,
+        "max_abs_difference": 6.20194404036571,
+        "mean_abs_difference": 0.5494148971834848
+      },
+      "variance": {
+        "spearman": 0.9928270042194094,
+        "kendall": 0.9474683544303797,
+        "max_abs_difference": 4.670016991842671,
+        "mean_abs_difference": 0.4256580476404845
+      },
+      "holdout_games": 2880,
+      "strict_holdout": {
+        "log_loss": 1.3977516771113452,
+        "brier": 0.7362255504242586,
+        "accuracy": 0.3128472222222222
+      },
+      "unordered_holdout": {
+        "log_loss": 1.3965104666882167,
+        "brier": 0.7362186146823325,
+        "accuracy": 0.30868055555555557
+      },
+      "strict_wall_seconds": 14.874416299979202,
+      "unordered_wall_seconds": 27.467025300022215
+    }
+  },
+  "admission": {
+    "strict": {
+      "family": [
+        3,
+        7,
+        11,
+        15,
+        17,
+        31,
+        37,
+        47,
+        55,
+        75
+      ],
+      "trueskill_top": [
+        11,
+        15,
+        17,
+        31,
+        37,
+        47,
+        55,
+        75
+      ],
+      "win_rate_top": [
+        3,
+        7,
+        15,
+        17,
+        31,
+        37,
+        55,
+        75
+      ],
+      "initial_cutoffs": {
+        "win_rate": 8,
+        "trueskill": 8
+      },
+      "final_cutoffs": {
+        "win_rate": 8,
+        "trueskill": 8
+      },
+      "contraction_history": [
+        {
+          "round": 0,
+          "win_rate_cutoff": 8,
+          "trueskill_cutoff": 8,
+          "family_size": 10,
+          "removed": []
+        }
+      ],
+      "ranking": [
+        {
+          "strategy": 75,
+          "trueskill_rank": 1,
+          "trueskill_shared_rank": 1,
+          "trueskill_percentile": 0.9145833333333333,
+          "win_rate_rank": 3,
+          "win_rate_shared_rank": 3,
+          "win_rate_score": 0.12796296296296295
+        },
+        {
+          "strategy": 37,
+          "trueskill_rank": 2,
+          "trueskill_shared_rank": 2,
+          "trueskill_percentile": 0.8937499999999999,
+          "win_rate_rank": 2,
+          "win_rate_shared_rank": 2,
+          "win_rate_score": 0.12888888888888891
+        },
+        {
+          "strategy": 15,
+          "trueskill_rank": 3,
+          "trueskill_shared_rank": 3,
+          "trueskill_percentile": 0.8875000000000001,
+          "win_rate_rank": 1,
+          "win_rate_shared_rank": 1,
+          "win_rate_score": 0.13259259259259262
+        },
+        {
+          "strategy": 11,
+          "trueskill_rank": 4,
+          "trueskill_shared_rank": 4,
+          "trueskill_percentile": 0.88125,
+          "win_rate_rank": 9,
+          "win_rate_shared_rank": 9,
+          "win_rate_score": 0.11851851851851852
+        },
+        {
+          "strategy": 55,
+          "trueskill_rank": 5,
+          "trueskill_shared_rank": 5,
+          "trueskill_percentile": 0.8562500000000001,
+          "win_rate_rank": 4,
+          "win_rate_shared_rank": 4,
+          "win_rate_score": 0.12481481481481481
+        },
+        {
+          "strategy": 17,
+          "trueskill_rank": 6,
+          "trueskill_shared_rank": 6,
+          "trueskill_percentile": 0.8541666666666666,
+          "win_rate_rank": 6,
+          "win_rate_shared_rank": 6,
+          "win_rate_score": 0.12222222222222222
+        },
+        {
+          "strategy": 31,
+          "trueskill_rank": 7,
+          "trueskill_shared_rank": 7,
+          "trueskill_percentile": 0.8250000000000001,
+          "win_rate_rank": 5,
+          "win_rate_shared_rank": 5,
+          "win_rate_score": 0.12296296296296295
+        },
+        {
+          "strategy": 47,
+          "trueskill_rank": 8,
+          "trueskill_shared_rank": 7,
+          "trueskill_percentile": 0.8250000000000001,
+          "win_rate_rank": 18,
+          "win_rate_shared_rank": 18,
+          "win_rate_score": 0.09925925925925926
+        },
+        {
+          "strategy": 7,
+          "trueskill_rank": 9,
+          "trueskill_shared_rank": 9,
+          "trueskill_percentile": 0.8208333333333333,
+          "win_rate_rank": 7,
+          "win_rate_shared_rank": 7,
+          "win_rate_score": 0.12092592592592594
+        },
+        {
+          "strategy": 3,
+          "trueskill_rank": 10,
+          "trueskill_shared_rank": 10,
+          "trueskill_percentile": 0.8083333333333332,
+          "win_rate_rank": 8,
+          "win_rate_shared_rank": 8,
+          "win_rate_score": 0.11870370370370369
+        },
+        {
+          "strategy": 78,
+          "trueskill_rank": 11,
+          "trueskill_shared_rank": 11,
+          "trueskill_percentile": 0.8041666666666667,
+          "win_rate_rank": 24,
+          "win_rate_shared_rank": 24,
+          "win_rate_score": 0.08166666666666665
+        },
+        {
+          "strategy": 35,
+          "trueskill_rank": 12,
+          "trueskill_shared_rank": 12,
+          "trueskill_percentile": 0.8020833333333334,
+          "win_rate_rank": 13,
+          "win_rate_shared_rank": 13,
+          "win_rate_score": 0.11092592592592593
+        },
+        {
+          "strategy": 51,
+          "trueskill_rank": 13,
+          "trueskill_shared_rank": 13,
+          "trueskill_percentile": 0.775,
+          "win_rate_rank": 12,
+          "win_rate_shared_rank": 12,
+          "win_rate_score": 0.11203703703703705
+        },
+        {
+          "strategy": 71,
+          "trueskill_rank": 14,
+          "trueskill_shared_rank": 13,
+          "trueskill_percentile": 0.775,
+          "win_rate_rank": 10,
+          "win_rate_shared_rank": 10,
+          "win_rate_score": 0.11425925925925927
+        },
+        {
+          "strategy": 33,
+          "trueskill_rank": 15,
+          "trueskill_shared_rank": 15,
+          "trueskill_percentile": 0.75,
+          "win_rate_rank": 19,
+          "win_rate_shared_rank": 19,
+          "win_rate_score": 0.09796296296296296
+        },
+        {
+          "strategy": 27,
+          "trueskill_rank": 16,
+          "trueskill_shared_rank": 16,
+          "trueskill_percentile": 0.7354166666666666,
+          "win_rate_rank": 16,
+          "win_rate_shared_rank": 16,
+          "win_rate_score": 0.10351851851851851
+        },
+        {
+          "strategy": 77,
+          "trueskill_rank": 17,
+          "trueskill_shared_rank": 16,
+          "trueskill_percentile": 0.7354166666666666,
+          "win_rate_rank": 17,
+          "win_rate_shared_rank": 17,
+          "win_rate_score": 0.10092592592592593
+        },
+        {
+          "strategy": 43,
+          "trueskill_rank": 18,
+          "trueskill_shared_rank": 18,
+          "trueskill_percentile": 0.7291666666666666,
+          "win_rate_rank": 20,
+          "win_rate_shared_rank": 20,
+          "win_rate_score": 0.09407407407407409
+        },
+        {
+          "strategy": 74,
+          "trueskill_rank": 19,
+          "trueskill_shared_rank": 18,
+          "trueskill_percentile": 0.7291666666666666,
+          "win_rate_rank": 26,
+          "win_rate_shared_rank": 26,
+          "win_rate_score": 0.07833333333333332
+        },
+        {
+          "strategy": 59,
+          "trueskill_rank": 20,
+          "trueskill_shared_rank": 20,
+          "trueskill_percentile": 0.7125,
+          "win_rate_rank": 37,
+          "win_rate_shared_rank": 37,
+          "win_rate_score": 0.06833333333333334
+        },
+        {
+          "strategy": 67,
+          "trueskill_rank": 21,
+          "trueskill_shared_rank": 21,
+          "trueskill_percentile": 0.7104166666666667,
+          "win_rate_rank": 29,
+          "win_rate_shared_rank": 28,
+          "win_rate_score": 0.07796296296296296
+        },
+        {
+          "strategy": 57,
+          "trueskill_rank": 22,
+          "trueskill_shared_rank": 22,
+          "trueskill_percentile": 0.6958333333333333,
+          "win_rate_rank": 11,
+          "win_rate_shared_rank": 11,
+          "win_rate_score": 0.1127777777777778
+        },
+        {
+          "strategy": 12,
+          "trueskill_rank": 23,
+          "trueskill_shared_rank": 23,
+          "trueskill_percentile": 0.6895833333333333,
+          "win_rate_rank": 44,
+          "win_rate_shared_rank": 44,
+          "win_rate_score": 0.0574074074074074
+        },
+        {
+          "strategy": 13,
+          "trueskill_rank": 24,
+          "trueskill_shared_rank": 24,
+          "trueskill_percentile": 0.6875,
+          "win_rate_rank": 14,
+          "win_rate_shared_rank": 14,
+          "win_rate_score": 0.10740740740740738
+        },
+        {
+          "strategy": 19,
+          "trueskill_rank": 25,
+          "trueskill_shared_rank": 25,
+          "trueskill_percentile": 0.6791666666666667,
+          "win_rate_rank": 39,
+          "win_rate_shared_rank": 39,
+          "win_rate_score": 0.06537037037037034
+        },
+        {
+          "strategy": 53,
+          "trueskill_rank": 26,
+          "trueskill_shared_rank": 25,
+          "trueskill_percentile": 0.6791666666666667,
+          "win_rate_rank": 21,
+          "win_rate_shared_rank": 21,
+          "win_rate_score": 0.08777777777777779
+        },
+        {
+          "strategy": 39,
+          "trueskill_rank": 27,
+          "trueskill_shared_rank": 27,
+          "trueskill_percentile": 0.6729166666666666,
+          "win_rate_rank": 23,
+          "win_rate_shared_rank": 23,
+          "win_rate_score": 0.08370370370370371
+        },
+        {
+          "strategy": 58,
+          "trueskill_rank": 28,
+          "trueskill_shared_rank": 27,
+          "trueskill_percentile": 0.6729166666666666,
+          "win_rate_rank": 32,
+          "win_rate_shared_rank": 32,
+          "win_rate_score": 0.075
+        },
+        {
+          "strategy": 16,
+          "trueskill_rank": 29,
+          "trueskill_shared_rank": 29,
+          "trueskill_percentile": 0.6645833333333333,
+          "win_rate_rank": 35,
+          "win_rate_shared_rank": 35,
+          "win_rate_score": 0.07111111111111111
+        },
+        {
+          "strategy": 23,
+          "trueskill_rank": 30,
+          "trueskill_shared_rank": 30,
+          "trueskill_percentile": 0.6583333333333333,
+          "win_rate_rank": 15,
+          "win_rate_shared_rank": 15,
+          "win_rate_score": 0.10444444444444445
+        },
+        {
+          "strategy": 18,
+          "trueskill_rank": 31,
+          "trueskill_shared_rank": 31,
+          "trueskill_percentile": 0.65,
+          "win_rate_rank": 33,
+          "win_rate_shared_rank": 33,
+          "win_rate_score": 0.07425925925925923
+        },
+        {
+          "strategy": 79,
+          "trueskill_rank": 32,
+          "trueskill_shared_rank": 32,
+          "trueskill_percentile": 0.6354166666666666,
+          "win_rate_rank": 34,
+          "win_rate_shared_rank": 33,
+          "win_rate_score": 0.07425925925925926
+        },
+        {
+          "strategy": 22,
+          "trueskill_rank": 33,
+          "trueskill_shared_rank": 33,
+          "trueskill_percentile": 0.63125,
+          "win_rate_rank": 40,
+          "win_rate_shared_rank": 40,
+          "win_rate_score": 0.06499999999999999
+        },
+        {
+          "strategy": 6,
+          "trueskill_rank": 34,
+          "trueskill_shared_rank": 34,
+          "trueskill_percentile": 0.6104166666666667,
+          "win_rate_rank": 36,
+          "win_rate_shared_rank": 36,
+          "win_rate_score": 0.0688888888888889
+        },
+        {
+          "strategy": 26,
+          "trueskill_rank": 35,
+          "trueskill_shared_rank": 34,
+          "trueskill_percentile": 0.6104166666666667,
+          "win_rate_rank": 42,
+          "win_rate_shared_rank": 42,
+          "win_rate_score": 0.059814814814814814
+        },
+        {
+          "strategy": 38,
+          "trueskill_rank": 36,
+          "trueskill_shared_rank": 36,
+          "trueskill_percentile": 0.6083333333333333,
+          "win_rate_rank": 30,
+          "win_rate_shared_rank": 30,
+          "win_rate_score": 0.07722222222222223
+        },
+        {
+          "strategy": 10,
+          "trueskill_rank": 37,
+          "trueskill_shared_rank": 37,
+          "trueskill_percentile": 0.6062500000000001,
+          "win_rate_rank": 27,
+          "win_rate_shared_rank": 27,
+          "win_rate_score": 0.07814814814814813
+        },
+        {
+          "strategy": 54,
+          "trueskill_rank": 38,
+          "trueskill_shared_rank": 38,
+          "trueskill_percentile": 0.5958333333333333,
+          "win_rate_rank": 31,
+          "win_rate_shared_rank": 31,
+          "win_rate_score": 0.07685185185185185
+        },
+        {
+          "strategy": 14,
+          "trueskill_rank": 39,
+          "trueskill_shared_rank": 39,
+          "trueskill_percentile": 0.59375,
+          "win_rate_rank": 22,
+          "win_rate_shared_rank": 22,
+          "win_rate_score": 0.08462962962962962
+        },
+        {
+          "strategy": 63,
+          "trueskill_rank": 40,
+          "trueskill_shared_rank": 40,
+          "trueskill_percentile": 0.5791666666666667,
+          "win_rate_rank": 28,
+          "win_rate_shared_rank": 28,
+          "win_rate_score": 0.07796296296296294
+        },
+        {
+          "strategy": 34,
+          "trueskill_rank": 41,
+          "trueskill_shared_rank": 41,
+          "trueskill_percentile": 0.5770833333333333,
+          "win_rate_rank": 38,
+          "win_rate_shared_rank": 38,
+          "win_rate_score": 0.0662962962962963
+        },
+        {
+          "strategy": 73,
+          "trueskill_rank": 42,
+          "trueskill_shared_rank": 42,
+          "trueskill_percentile": 0.5395833333333333,
+          "win_rate_rank": 25,
+          "win_rate_shared_rank": 25,
+          "win_rate_score": 0.0787037037037037
+        },
+        {
+          "strategy": 36,
+          "trueskill_rank": 43,
+          "trueskill_shared_rank": 43,
+          "trueskill_percentile": 0.525,
+          "win_rate_rank": 47,
+          "win_rate_shared_rank": 47,
+          "win_rate_score": 0.05407407407407406
+        },
+        {
+          "strategy": 70,
+          "trueskill_rank": 44,
+          "trueskill_shared_rank": 44,
+          "trueskill_percentile": 0.5229166666666667,
+          "win_rate_rank": 48,
+          "win_rate_shared_rank": 48,
+          "win_rate_score": 0.05055555555555555
+        },
+        {
+          "strategy": 2,
+          "trueskill_rank": 45,
+          "trueskill_shared_rank": 45,
+          "trueskill_percentile": 0.50625,
+          "win_rate_rank": 46,
+          "win_rate_shared_rank": 46,
+          "win_rate_score": 0.05444444444444443
+        },
+        {
+          "strategy": 46,
+          "trueskill_rank": 46,
+          "trueskill_shared_rank": 46,
+          "trueskill_percentile": 0.4916666666666667,
+          "win_rate_rank": 50,
+          "win_rate_shared_rank": 50,
+          "win_rate_score": 0.03870370370370372
+        },
+        {
+          "strategy": 50,
+          "trueskill_rank": 47,
+          "trueskill_shared_rank": 47,
+          "trueskill_percentile": 0.4875,
+          "win_rate_rank": 49,
+          "win_rate_shared_rank": 49,
+          "win_rate_score": 0.0472222222222222
+        },
+        {
+          "strategy": 30,
+          "trueskill_rank": 48,
+          "trueskill_shared_rank": 48,
+          "trueskill_percentile": 0.48333333333333334,
+          "win_rate_rank": 41,
+          "win_rate_shared_rank": 41,
+          "win_rate_score": 0.06351851851851849
+        },
+        {
+          "strategy": 56,
+          "trueskill_rank": 49,
+          "trueskill_shared_rank": 49,
+          "trueskill_percentile": 0.46875,
+          "win_rate_rank": 45,
+          "win_rate_shared_rank": 45,
+          "win_rate_score": 0.05703703703703702
+        },
+        {
+          "strategy": 42,
+          "trueskill_rank": 50,
+          "trueskill_shared_rank": 50,
+          "trueskill_percentile": 0.4604166666666667,
+          "win_rate_rank": 53,
+          "win_rate_shared_rank": 53,
+          "win_rate_score": 0.03203703703703703
+        },
+        {
+          "strategy": 52,
+          "trueskill_rank": 51,
+          "trueskill_shared_rank": 51,
+          "trueskill_percentile": 0.45416666666666666,
+          "win_rate_rank": 56,
+          "win_rate_shared_rank": 56,
+          "win_rate_score": 0.020925925925925903
+        },
+        {
+          "strategy": 76,
+          "trueskill_rank": 52,
+          "trueskill_shared_rank": 52,
+          "trueskill_percentile": 0.4479166666666667,
+          "win_rate_rank": 43,
+          "win_rate_shared_rank": 43,
+          "win_rate_score": 0.058518518518518525
+        },
+        {
+          "strategy": 32,
+          "trueskill_rank": 53,
+          "trueskill_shared_rank": 53,
+          "trueskill_percentile": 0.4375,
+          "win_rate_rank": 51,
+          "win_rate_shared_rank": 51,
+          "win_rate_score": 0.03259259259259259
+        },
+        {
+          "strategy": 66,
+          "trueskill_rank": 54,
+          "trueskill_shared_rank": 54,
+          "trueskill_percentile": 0.4041666666666666,
+          "win_rate_rank": 52,
+          "win_rate_shared_rank": 52,
+          "win_rate_score": 0.032222222222222215
+        },
+        {
+          "strategy": 72,
+          "trueskill_rank": 55,
+          "trueskill_shared_rank": 54,
+          "trueskill_percentile": 0.4041666666666666,
+          "win_rate_rank": 55,
+          "win_rate_shared_rank": 55,
+          "win_rate_score": 0.02370370370370369
+        },
+        {
+          "strategy": 29,
+          "trueskill_rank": 56,
+          "trueskill_shared_rank": 56,
+          "trueskill_percentile": 0.36874999999999997,
+          "win_rate_rank": 57,
+          "win_rate_shared_rank": 57,
+          "win_rate_score": -0.0011111111111111276
+        },
+        {
+          "strategy": 62,
+          "trueskill_rank": 57,
+          "trueskill_shared_rank": 57,
+          "trueskill_percentile": 0.3333333333333333,
+          "win_rate_rank": 54,
+          "win_rate_shared_rank": 54,
+          "win_rate_score": 0.025370370370370366
+        },
+        {
+          "strategy": 9,
+          "trueskill_rank": 58,
+          "trueskill_shared_rank": 58,
+          "trueskill_percentile": 0.33125,
+          "win_rate_rank": 58,
+          "win_rate_shared_rank": 58,
+          "win_rate_score": -0.002962962962962954
+        },
+        {
+          "strategy": 8,
+          "trueskill_rank": 59,
+          "trueskill_shared_rank": 59,
+          "trueskill_percentile": 0.27708333333333335,
+          "win_rate_rank": 61,
+          "win_rate_shared_rank": 61,
+          "win_rate_score": -0.050185185185185194
+        },
+        {
+          "strategy": 69,
+          "trueskill_rank": 60,
+          "trueskill_shared_rank": 60,
+          "trueskill_percentile": 0.2708333333333333,
+          "win_rate_rank": 60,
+          "win_rate_shared_rank": 60,
+          "win_rate_score": -0.03925925925925927
+        },
+        {
+          "strategy": 49,
+          "trueskill_rank": 61,
+          "trueskill_shared_rank": 61,
+          "trueskill_percentile": 0.2604166666666667,
+          "win_rate_rank": 59,
+          "win_rate_shared_rank": 59,
+          "win_rate_score": -0.02666666666666666
+        },
+        {
+          "strategy": 28,
+          "trueskill_rank": 62,
+          "trueskill_shared_rank": 62,
+          "trueskill_percentile": 0.23958333333333334,
+          "win_rate_rank": 62,
+          "win_rate_shared_rank": 62,
+          "win_rate_score": -0.06962962962962964
+        },
+        {
+          "strategy": 48,
+          "trueskill_rank": 63,
+          "trueskill_shared_rank": 63,
+          "trueskill_percentile": 0.23124999999999998,
+          "win_rate_rank": 63,
+          "win_rate_shared_rank": 63,
+          "win_rate_score": -0.07462962962962963
+        },
+        {
+          "strategy": 68,
+          "trueskill_rank": 64,
+          "trueskill_shared_rank": 63,
+          "trueskill_percentile": 0.23124999999999998,
+          "win_rate_rank": 64,
+          "win_rate_shared_rank": 64,
+          "win_rate_score": -0.07851851851851852
+        },
+        {
+          "strategy": 4,
+          "trueskill_rank": 65,
+          "trueskill_shared_rank": 65,
+          "trueskill_percentile": 0.17500000000000002,
+          "win_rate_rank": 65,
+          "win_rate_shared_rank": 65,
+          "win_rate_score": -0.20999999999999996
+        },
+        {
+          "strategy": 44,
+          "trueskill_rank": 66,
+          "trueskill_shared_rank": 66,
+          "trueskill_percentile": 0.1729166666666667,
+          "win_rate_rank": 68,
+          "win_rate_shared_rank": 68,
+          "win_rate_score": -0.21407407407407408
+        },
+        {
+          "strategy": 45,
+          "trueskill_rank": 67,
+          "trueskill_shared_rank": 67,
+          "trueskill_percentile": 0.16874999999999998,
+          "win_rate_rank": 69,
+          "win_rate_shared_rank": 69,
+          "win_rate_score": -0.22092592592592594
+        },
+        {
+          "strategy": 24,
+          "trueskill_rank": 68,
+          "trueskill_shared_rank": 68,
+          "trueskill_percentile": 0.15833333333333333,
+          "win_rate_rank": 67,
+          "win_rate_shared_rank": 67,
+          "win_rate_score": -0.21333333333333335
+        },
+        {
+          "strategy": 5,
+          "trueskill_rank": 69,
+          "trueskill_shared_rank": 69,
+          "trueskill_percentile": 0.15,
+          "win_rate_rank": 71,
+          "win_rate_shared_rank": 71,
+          "win_rate_score": -0.2225925925925926
+        },
+        {
+          "strategy": 64,
+          "trueskill_rank": 70,
+          "trueskill_shared_rank": 69,
+          "trueskill_percentile": 0.15,
+          "win_rate_rank": 66,
+          "win_rate_shared_rank": 66,
+          "win_rate_score": -0.21314814814814817
+        },
+        {
+          "strategy": 25,
+          "trueskill_rank": 71,
+          "trueskill_shared_rank": 71,
+          "trueskill_percentile": 0.1416666666666667,
+          "win_rate_rank": 70,
+          "win_rate_shared_rank": 70,
+          "win_rate_score": -0.22222222222222224
+        },
+        {
+          "strategy": 65,
+          "trueskill_rank": 72,
+          "trueskill_shared_rank": 72,
+          "trueskill_percentile": 0.13333333333333333,
+          "win_rate_rank": 72,
+          "win_rate_shared_rank": 72,
+          "win_rate_score": -0.22462962962962962
+        },
+        {
+          "strategy": 40,
+          "trueskill_rank": 73,
+          "trueskill_shared_rank": 73,
+          "trueskill_percentile": 0.07083333333333335,
+          "win_rate_rank": 77,
+          "win_rate_shared_rank": 73,
+          "win_rate_score": -0.31666666666666665
+        },
+        {
+          "strategy": 20,
+          "trueskill_rank": 74,
+          "trueskill_shared_rank": 74,
+          "trueskill_percentile": 0.06874999999999999,
+          "win_rate_rank": 75,
+          "win_rate_shared_rank": 73,
+          "win_rate_score": -0.31666666666666665
+        },
+        {
+          "strategy": 41,
+          "trueskill_rank": 75,
+          "trueskill_shared_rank": 75,
+          "trueskill_percentile": 0.06041666666666667,
+          "win_rate_rank": 78,
+          "win_rate_shared_rank": 73,
+          "win_rate_score": -0.31666666666666665
+        },
+        {
+          "strategy": 60,
+          "trueskill_rank": 76,
+          "trueskill_shared_rank": 76,
+          "trueskill_percentile": 0.05416666666666667,
+          "win_rate_rank": 79,
+          "win_rate_shared_rank": 73,
+          "win_rate_score": -0.31666666666666665
+        },
+        {
+          "strategy": 1,
+          "trueskill_rank": 77,
+          "trueskill_shared_rank": 77,
+          "trueskill_percentile": 0.052083333333333336,
+          "win_rate_rank": 74,
+          "win_rate_shared_rank": 73,
+          "win_rate_score": -0.31666666666666665
+        },
+        {
+          "strategy": 61,
+          "trueskill_rank": 78,
+          "trueskill_shared_rank": 78,
+          "trueskill_percentile": 0.049999999999999996,
+          "win_rate_rank": 80,
+          "win_rate_shared_rank": 73,
+          "win_rate_score": -0.31666666666666665
+        },
+        {
+          "strategy": 0,
+          "trueskill_rank": 79,
+          "trueskill_shared_rank": 79,
+          "trueskill_percentile": 0.04791666666666666,
+          "win_rate_rank": 73,
+          "win_rate_shared_rank": 73,
+          "win_rate_score": -0.31666666666666665
+        },
+        {
+          "strategy": 21,
+          "trueskill_rank": 80,
+          "trueskill_shared_rank": 80,
+          "trueskill_percentile": 0.04583333333333334,
+          "win_rate_rank": 76,
+          "win_rate_shared_rank": 73,
+          "win_rate_score": -0.31666666666666665
+        }
+      ],
+      "retained_trueskill_rank_differences": 0,
+      "retained_trueskill_max_percentile_error": 0.0,
+      "legacy_float_win_rate_rank_differences": 4,
+      "legacy_win_rate_max_score_difference": 2.7755575615628914e-17,
+      "retained_family_equal": true
+    },
+    "unordered": {
+      "family": [
+        3,
+        7,
+        11,
+        15,
+        17,
+        31,
+        37,
+        55,
+        75
+      ],
+      "trueskill_top": [
+        7,
+        11,
+        15,
+        17,
+        31,
+        37,
+        55,
+        75
+      ],
+      "win_rate_top": [
+        3,
+        7,
+        15,
+        17,
+        31,
+        37,
+        55,
+        75
+      ],
+      "initial_cutoffs": {
+        "win_rate": 8,
+        "trueskill": 8
+      },
+      "final_cutoffs": {
+        "win_rate": 8,
+        "trueskill": 8
+      },
+      "contraction_history": [
+        {
+          "round": 0,
+          "win_rate_cutoff": 8,
+          "trueskill_cutoff": 8,
+          "family_size": 9,
+          "removed": []
+        }
+      ],
+      "ranking": [
+        {
+          "strategy": 75,
+          "trueskill_rank": 1,
+          "trueskill_shared_rank": 1,
+          "trueskill_percentile": 0.9166666666666666,
+          "win_rate_rank": 3,
+          "win_rate_shared_rank": 3,
+          "win_rate_score": 0.12796296296296295
+        },
+        {
+          "strategy": 37,
+          "trueskill_rank": 2,
+          "trueskill_shared_rank": 2,
+          "trueskill_percentile": 0.8937499999999999,
+          "win_rate_rank": 2,
+          "win_rate_shared_rank": 2,
+          "win_rate_score": 0.12888888888888891
+        },
+        {
+          "strategy": 15,
+          "trueskill_rank": 3,
+          "trueskill_shared_rank": 3,
+          "trueskill_percentile": 0.8875000000000001,
+          "win_rate_rank": 1,
+          "win_rate_shared_rank": 1,
+          "win_rate_score": 0.13259259259259262
+        },
+        {
+          "strategy": 11,
+          "trueskill_rank": 4,
+          "trueskill_shared_rank": 4,
+          "trueskill_percentile": 0.88125,
+          "win_rate_rank": 9,
+          "win_rate_shared_rank": 9,
+          "win_rate_score": 0.11851851851851852
+        },
+        {
+          "strategy": 55,
+          "trueskill_rank": 5,
+          "trueskill_shared_rank": 5,
+          "trueskill_percentile": 0.8583333333333333,
+          "win_rate_rank": 4,
+          "win_rate_shared_rank": 4,
+          "win_rate_score": 0.12481481481481481
+        },
+        {
+          "strategy": 17,
+          "trueskill_rank": 6,
+          "trueskill_shared_rank": 6,
+          "trueskill_percentile": 0.8562500000000001,
+          "win_rate_rank": 6,
+          "win_rate_shared_rank": 6,
+          "win_rate_score": 0.12222222222222222
+        },
+        {
+          "strategy": 31,
+          "trueskill_rank": 7,
+          "trueskill_shared_rank": 7,
+          "trueskill_percentile": 0.8291666666666667,
+          "win_rate_rank": 5,
+          "win_rate_shared_rank": 5,
+          "win_rate_score": 0.12296296296296295
+        },
+        {
+          "strategy": 7,
+          "trueskill_rank": 8,
+          "trueskill_shared_rank": 8,
+          "trueskill_percentile": 0.8208333333333333,
+          "win_rate_rank": 7,
+          "win_rate_shared_rank": 7,
+          "win_rate_score": 0.12092592592592594
+        },
+        {
+          "strategy": 47,
+          "trueskill_rank": 9,
+          "trueskill_shared_rank": 8,
+          "trueskill_percentile": 0.8208333333333333,
+          "win_rate_rank": 18,
+          "win_rate_shared_rank": 18,
+          "win_rate_score": 0.09925925925925926
+        },
+        {
+          "strategy": 3,
+          "trueskill_rank": 10,
+          "trueskill_shared_rank": 10,
+          "trueskill_percentile": 0.80625,
+          "win_rate_rank": 8,
+          "win_rate_shared_rank": 8,
+          "win_rate_score": 0.11870370370370369
+        },
+        {
+          "strategy": 78,
+          "trueskill_rank": 11,
+          "trueskill_shared_rank": 10,
+          "trueskill_percentile": 0.80625,
+          "win_rate_rank": 24,
+          "win_rate_shared_rank": 24,
+          "win_rate_score": 0.08166666666666665
+        },
+        {
+          "strategy": 35,
+          "trueskill_rank": 12,
+          "trueskill_shared_rank": 12,
+          "trueskill_percentile": 0.7999999999999999,
+          "win_rate_rank": 13,
+          "win_rate_shared_rank": 13,
+          "win_rate_score": 0.11092592592592593
+        },
+        {
+          "strategy": 71,
+          "trueskill_rank": 13,
+          "trueskill_shared_rank": 13,
+          "trueskill_percentile": 0.7875,
+          "win_rate_rank": 10,
+          "win_rate_shared_rank": 10,
+          "win_rate_score": 0.11425925925925927
+        },
+        {
+          "strategy": 51,
+          "trueskill_rank": 14,
+          "trueskill_shared_rank": 14,
+          "trueskill_percentile": 0.7729166666666667,
+          "win_rate_rank": 12,
+          "win_rate_shared_rank": 12,
+          "win_rate_score": 0.11203703703703705
+        },
+        {
+          "strategy": 33,
+          "trueskill_rank": 15,
+          "trueskill_shared_rank": 15,
+          "trueskill_percentile": 0.7541666666666668,
+          "win_rate_rank": 19,
+          "win_rate_shared_rank": 19,
+          "win_rate_score": 0.09796296296296296
+        },
+        {
+          "strategy": 27,
+          "trueskill_rank": 16,
+          "trueskill_shared_rank": 16,
+          "trueskill_percentile": 0.7395833333333334,
+          "win_rate_rank": 16,
+          "win_rate_shared_rank": 16,
+          "win_rate_score": 0.10351851851851851
+        },
+        {
+          "strategy": 77,
+          "trueskill_rank": 17,
+          "trueskill_shared_rank": 17,
+          "trueskill_percentile": 0.7374999999999999,
+          "win_rate_rank": 17,
+          "win_rate_shared_rank": 17,
+          "win_rate_score": 0.10092592592592593
+        },
+        {
+          "strategy": 43,
+          "trueskill_rank": 18,
+          "trueskill_shared_rank": 18,
+          "trueskill_percentile": 0.7270833333333333,
+          "win_rate_rank": 20,
+          "win_rate_shared_rank": 20,
+          "win_rate_score": 0.09407407407407409
+        },
+        {
+          "strategy": 74,
+          "trueskill_rank": 19,
+          "trueskill_shared_rank": 18,
+          "trueskill_percentile": 0.7270833333333333,
+          "win_rate_rank": 26,
+          "win_rate_shared_rank": 26,
+          "win_rate_score": 0.07833333333333332
+        },
+        {
+          "strategy": 59,
+          "trueskill_rank": 20,
+          "trueskill_shared_rank": 20,
+          "trueskill_percentile": 0.71875,
+          "win_rate_rank": 37,
+          "win_rate_shared_rank": 37,
+          "win_rate_score": 0.06833333333333334
+        },
+        {
+          "strategy": 67,
+          "trueskill_rank": 21,
+          "trueskill_shared_rank": 21,
+          "trueskill_percentile": 0.7166666666666667,
+          "win_rate_rank": 29,
+          "win_rate_shared_rank": 28,
+          "win_rate_score": 0.07796296296296296
+        },
+        {
+          "strategy": 57,
+          "trueskill_rank": 22,
+          "trueskill_shared_rank": 22,
+          "trueskill_percentile": 0.7000000000000001,
+          "win_rate_rank": 11,
+          "win_rate_shared_rank": 11,
+          "win_rate_score": 0.1127777777777778
+        },
+        {
+          "strategy": 12,
+          "trueskill_rank": 23,
+          "trueskill_shared_rank": 23,
+          "trueskill_percentile": 0.6854166666666667,
+          "win_rate_rank": 44,
+          "win_rate_shared_rank": 44,
+          "win_rate_score": 0.0574074074074074
+        },
+        {
+          "strategy": 13,
+          "trueskill_rank": 24,
+          "trueskill_shared_rank": 24,
+          "trueskill_percentile": 0.6833333333333332,
+          "win_rate_rank": 14,
+          "win_rate_shared_rank": 14,
+          "win_rate_score": 0.10740740740740738
+        },
+        {
+          "strategy": 19,
+          "trueskill_rank": 25,
+          "trueskill_shared_rank": 25,
+          "trueskill_percentile": 0.6791666666666667,
+          "win_rate_rank": 39,
+          "win_rate_shared_rank": 39,
+          "win_rate_score": 0.06537037037037034
+        },
+        {
+          "strategy": 39,
+          "trueskill_rank": 26,
+          "trueskill_shared_rank": 26,
+          "trueskill_percentile": 0.6770833333333334,
+          "win_rate_rank": 23,
+          "win_rate_shared_rank": 23,
+          "win_rate_score": 0.08370370370370371
+        },
+        {
+          "strategy": 53,
+          "trueskill_rank": 27,
+          "trueskill_shared_rank": 27,
+          "trueskill_percentile": 0.6749999999999999,
+          "win_rate_rank": 21,
+          "win_rate_shared_rank": 21,
+          "win_rate_score": 0.08777777777777779
+        },
+        {
+          "strategy": 58,
+          "trueskill_rank": 28,
+          "trueskill_shared_rank": 28,
+          "trueskill_percentile": 0.6729166666666666,
+          "win_rate_rank": 32,
+          "win_rate_shared_rank": 32,
+          "win_rate_score": 0.075
+        },
+        {
+          "strategy": 16,
+          "trueskill_rank": 29,
+          "trueskill_shared_rank": 29,
+          "trueskill_percentile": 0.6645833333333333,
+          "win_rate_rank": 35,
+          "win_rate_shared_rank": 35,
+          "win_rate_score": 0.07111111111111111
+        },
+        {
+          "strategy": 23,
+          "trueskill_rank": 30,
+          "trueskill_shared_rank": 30,
+          "trueskill_percentile": 0.65,
+          "win_rate_rank": 15,
+          "win_rate_shared_rank": 15,
+          "win_rate_score": 0.10444444444444445
+        },
+        {
+          "strategy": 18,
+          "trueskill_rank": 31,
+          "trueskill_shared_rank": 31,
+          "trueskill_percentile": 0.6437499999999999,
+          "win_rate_rank": 33,
+          "win_rate_shared_rank": 33,
+          "win_rate_score": 0.07425925925925923
+        },
+        {
+          "strategy": 79,
+          "trueskill_rank": 32,
+          "trueskill_shared_rank": 32,
+          "trueskill_percentile": 0.6354166666666666,
+          "win_rate_rank": 34,
+          "win_rate_shared_rank": 33,
+          "win_rate_score": 0.07425925925925926
+        },
+        {
+          "strategy": 22,
+          "trueskill_rank": 33,
+          "trueskill_shared_rank": 33,
+          "trueskill_percentile": 0.63125,
+          "win_rate_rank": 40,
+          "win_rate_shared_rank": 40,
+          "win_rate_score": 0.06499999999999999
+        },
+        {
+          "strategy": 6,
+          "trueskill_rank": 34,
+          "trueskill_shared_rank": 34,
+          "trueskill_percentile": 0.6104166666666667,
+          "win_rate_rank": 36,
+          "win_rate_shared_rank": 36,
+          "win_rate_score": 0.0688888888888889
+        },
+        {
+          "strategy": 26,
+          "trueskill_rank": 35,
+          "trueskill_shared_rank": 35,
+          "trueskill_percentile": 0.6083333333333334,
+          "win_rate_rank": 42,
+          "win_rate_shared_rank": 42,
+          "win_rate_score": 0.059814814814814814
+        },
+        {
+          "strategy": 10,
+          "trueskill_rank": 36,
+          "trueskill_shared_rank": 36,
+          "trueskill_percentile": 0.6062500000000001,
+          "win_rate_rank": 27,
+          "win_rate_shared_rank": 27,
+          "win_rate_score": 0.07814814814814813
+        },
+        {
+          "strategy": 38,
+          "trueskill_rank": 37,
+          "trueskill_shared_rank": 37,
+          "trueskill_percentile": 0.6041666666666666,
+          "win_rate_rank": 30,
+          "win_rate_shared_rank": 30,
+          "win_rate_score": 0.07722222222222223
+        },
+        {
+          "strategy": 14,
+          "trueskill_rank": 38,
+          "trueskill_shared_rank": 38,
+          "trueskill_percentile": 0.5916666666666667,
+          "win_rate_rank": 22,
+          "win_rate_shared_rank": 22,
+          "win_rate_score": 0.08462962962962962
+        },
+        {
+          "strategy": 54,
+          "trueskill_rank": 39,
+          "trueskill_shared_rank": 39,
+          "trueskill_percentile": 0.5875,
+          "win_rate_rank": 31,
+          "win_rate_shared_rank": 31,
+          "win_rate_score": 0.07685185185185185
+        },
+        {
+          "strategy": 34,
+          "trueskill_rank": 40,
+          "trueskill_shared_rank": 40,
+          "trueskill_percentile": 0.5854166666666666,
+          "win_rate_rank": 38,
+          "win_rate_shared_rank": 38,
+          "win_rate_score": 0.0662962962962963
+        },
+        {
+          "strategy": 63,
+          "trueskill_rank": 41,
+          "trueskill_shared_rank": 41,
+          "trueskill_percentile": 0.5812499999999999,
+          "win_rate_rank": 28,
+          "win_rate_shared_rank": 28,
+          "win_rate_score": 0.07796296296296294
+        },
+        {
+          "strategy": 73,
+          "trueskill_rank": 42,
+          "trueskill_shared_rank": 42,
+          "trueskill_percentile": 0.5375,
+          "win_rate_rank": 25,
+          "win_rate_shared_rank": 25,
+          "win_rate_score": 0.0787037037037037
+        },
+        {
+          "strategy": 2,
+          "trueskill_rank": 43,
+          "trueskill_shared_rank": 43,
+          "trueskill_percentile": 0.5166666666666667,
+          "win_rate_rank": 46,
+          "win_rate_shared_rank": 46,
+          "win_rate_score": 0.05444444444444443
+        },
+        {
+          "strategy": 36,
+          "trueskill_rank": 44,
+          "trueskill_shared_rank": 43,
+          "trueskill_percentile": 0.5166666666666667,
+          "win_rate_rank": 47,
+          "win_rate_shared_rank": 47,
+          "win_rate_score": 0.05407407407407406
+        },
+        {
+          "strategy": 70,
+          "trueskill_rank": 45,
+          "trueskill_shared_rank": 45,
+          "trueskill_percentile": 0.5145833333333333,
+          "win_rate_rank": 48,
+          "win_rate_shared_rank": 48,
+          "win_rate_score": 0.05055555555555555
+        },
+        {
+          "strategy": 46,
+          "trueskill_rank": 46,
+          "trueskill_shared_rank": 46,
+          "trueskill_percentile": 0.4916666666666667,
+          "win_rate_rank": 50,
+          "win_rate_shared_rank": 50,
+          "win_rate_score": 0.03870370370370372
+        },
+        {
+          "strategy": 30,
+          "trueskill_rank": 47,
+          "trueskill_shared_rank": 47,
+          "trueskill_percentile": 0.4875,
+          "win_rate_rank": 41,
+          "win_rate_shared_rank": 41,
+          "win_rate_score": 0.06351851851851849
+        },
+        {
+          "strategy": 50,
+          "trueskill_rank": 48,
+          "trueskill_shared_rank": 48,
+          "trueskill_percentile": 0.48541666666666666,
+          "win_rate_rank": 49,
+          "win_rate_shared_rank": 49,
+          "win_rate_score": 0.0472222222222222
+        },
+        {
+          "strategy": 56,
+          "trueskill_rank": 49,
+          "trueskill_shared_rank": 49,
+          "trueskill_percentile": 0.4666666666666666,
+          "win_rate_rank": 45,
+          "win_rate_shared_rank": 45,
+          "win_rate_score": 0.05703703703703702
+        },
+        {
+          "strategy": 52,
+          "trueskill_rank": 50,
+          "trueskill_shared_rank": 50,
+          "trueskill_percentile": 0.4583333333333333,
+          "win_rate_rank": 56,
+          "win_rate_shared_rank": 56,
+          "win_rate_score": 0.020925925925925903
+        },
+        {
+          "strategy": 42,
+          "trueskill_rank": 51,
+          "trueskill_shared_rank": 51,
+          "trueskill_percentile": 0.45,
+          "win_rate_rank": 53,
+          "win_rate_shared_rank": 53,
+          "win_rate_score": 0.03203703703703703
+        },
+        {
+          "strategy": 76,
+          "trueskill_rank": 52,
+          "trueskill_shared_rank": 52,
+          "trueskill_percentile": 0.4479166666666667,
+          "win_rate_rank": 43,
+          "win_rate_shared_rank": 43,
+          "win_rate_score": 0.058518518518518525
+        },
+        {
+          "strategy": 32,
+          "trueskill_rank": 53,
+          "trueskill_shared_rank": 53,
+          "trueskill_percentile": 0.4395833333333334,
+          "win_rate_rank": 51,
+          "win_rate_shared_rank": 51,
+          "win_rate_score": 0.03259259259259259
+        },
+        {
+          "strategy": 66,
+          "trueskill_rank": 54,
+          "trueskill_shared_rank": 54,
+          "trueskill_percentile": 0.4041666666666666,
+          "win_rate_rank": 52,
+          "win_rate_shared_rank": 52,
+          "win_rate_score": 0.032222222222222215
+        },
+        {
+          "strategy": 72,
+          "trueskill_rank": 55,
+          "trueskill_shared_rank": 55,
+          "trueskill_percentile": 0.40208333333333335,
+          "win_rate_rank": 55,
+          "win_rate_shared_rank": 55,
+          "win_rate_score": 0.02370370370370369
+        },
+        {
+          "strategy": 29,
+          "trueskill_rank": 56,
+          "trueskill_shared_rank": 56,
+          "trueskill_percentile": 0.3729166666666666,
+          "win_rate_rank": 57,
+          "win_rate_shared_rank": 57,
+          "win_rate_score": -0.0011111111111111276
+        },
+        {
+          "strategy": 62,
+          "trueskill_rank": 57,
+          "trueskill_shared_rank": 57,
+          "trueskill_percentile": 0.3333333333333333,
+          "win_rate_rank": 54,
+          "win_rate_shared_rank": 54,
+          "win_rate_score": 0.025370370370370366
+        },
+        {
+          "strategy": 9,
+          "trueskill_rank": 58,
+          "trueskill_shared_rank": 58,
+          "trueskill_percentile": 0.33125,
+          "win_rate_rank": 58,
+          "win_rate_shared_rank": 58,
+          "win_rate_score": -0.002962962962962954
+        },
+        {
+          "strategy": 8,
+          "trueskill_rank": 59,
+          "trueskill_shared_rank": 59,
+          "trueskill_percentile": 0.27708333333333335,
+          "win_rate_rank": 61,
+          "win_rate_shared_rank": 61,
+          "win_rate_score": -0.050185185185185194
+        },
+        {
+          "strategy": 69,
+          "trueskill_rank": 60,
+          "trueskill_shared_rank": 60,
+          "trueskill_percentile": 0.2708333333333333,
+          "win_rate_rank": 60,
+          "win_rate_shared_rank": 60,
+          "win_rate_score": -0.03925925925925927
+        },
+        {
+          "strategy": 49,
+          "trueskill_rank": 61,
+          "trueskill_shared_rank": 61,
+          "trueskill_percentile": 0.2625,
+          "win_rate_rank": 59,
+          "win_rate_shared_rank": 59,
+          "win_rate_score": -0.02666666666666666
+        },
+        {
+          "strategy": 28,
+          "trueskill_rank": 62,
+          "trueskill_shared_rank": 62,
+          "trueskill_percentile": 0.23958333333333334,
+          "win_rate_rank": 62,
+          "win_rate_shared_rank": 62,
+          "win_rate_score": -0.06962962962962964
+        },
+        {
+          "strategy": 48,
+          "trueskill_rank": 63,
+          "trueskill_shared_rank": 63,
+          "trueskill_percentile": 0.23124999999999998,
+          "win_rate_rank": 63,
+          "win_rate_shared_rank": 63,
+          "win_rate_score": -0.07462962962962963
+        },
+        {
+          "strategy": 68,
+          "trueskill_rank": 64,
+          "trueskill_shared_rank": 63,
+          "trueskill_percentile": 0.23124999999999998,
+          "win_rate_rank": 64,
+          "win_rate_shared_rank": 64,
+          "win_rate_score": -0.07851851851851852
+        },
+        {
+          "strategy": 4,
+          "trueskill_rank": 65,
+          "trueskill_shared_rank": 65,
+          "trueskill_percentile": 0.17916666666666667,
+          "win_rate_rank": 65,
+          "win_rate_shared_rank": 65,
+          "win_rate_score": -0.20999999999999996
+        },
+        {
+          "strategy": 44,
+          "trueskill_rank": 66,
+          "trueskill_shared_rank": 66,
+          "trueskill_percentile": 0.1729166666666667,
+          "win_rate_rank": 68,
+          "win_rate_shared_rank": 68,
+          "win_rate_score": -0.21407407407407408
+        },
+        {
+          "strategy": 45,
+          "trueskill_rank": 67,
+          "trueskill_shared_rank": 67,
+          "trueskill_percentile": 0.16874999999999998,
+          "win_rate_rank": 69,
+          "win_rate_shared_rank": 69,
+          "win_rate_score": -0.22092592592592594
+        },
+        {
+          "strategy": 24,
+          "trueskill_rank": 68,
+          "trueskill_shared_rank": 68,
+          "trueskill_percentile": 0.15833333333333333,
+          "win_rate_rank": 67,
+          "win_rate_shared_rank": 67,
+          "win_rate_score": -0.21333333333333335
+        },
+        {
+          "strategy": 64,
+          "trueskill_rank": 69,
+          "trueskill_shared_rank": 69,
+          "trueskill_percentile": 0.15208333333333332,
+          "win_rate_rank": 66,
+          "win_rate_shared_rank": 66,
+          "win_rate_score": -0.21314814814814817
+        },
+        {
+          "strategy": 5,
+          "trueskill_rank": 70,
+          "trueskill_shared_rank": 70,
+          "trueskill_percentile": 0.14791666666666667,
+          "win_rate_rank": 71,
+          "win_rate_shared_rank": 71,
+          "win_rate_score": -0.2225925925925926
+        },
+        {
+          "strategy": 25,
+          "trueskill_rank": 71,
+          "trueskill_shared_rank": 71,
+          "trueskill_percentile": 0.13749999999999998,
+          "win_rate_rank": 70,
+          "win_rate_shared_rank": 70,
+          "win_rate_score": -0.22222222222222224
+        },
+        {
+          "strategy": 65,
+          "trueskill_rank": 72,
+          "trueskill_shared_rank": 72,
+          "trueskill_percentile": 0.13333333333333333,
+          "win_rate_rank": 72,
+          "win_rate_shared_rank": 72,
+          "win_rate_score": -0.22462962962962962
+        },
+        {
+          "strategy": 20,
+          "trueskill_rank": 73,
+          "trueskill_shared_rank": 73,
+          "trueskill_percentile": 0.07291666666666667,
+          "win_rate_rank": 75,
+          "win_rate_shared_rank": 73,
+          "win_rate_score": -0.31666666666666665
+        },
+        {
+          "strategy": 21,
+          "trueskill_rank": 74,
+          "trueskill_shared_rank": 73,
+          "trueskill_percentile": 0.07291666666666667,
+          "win_rate_rank": 76,
+          "win_rate_shared_rank": 73,
+          "win_rate_score": -0.31666666666666665
+        },
+        {
+          "strategy": 40,
+          "trueskill_rank": 75,
+          "trueskill_shared_rank": 75,
+          "trueskill_percentile": 0.06458333333333333,
+          "win_rate_rank": 77,
+          "win_rate_shared_rank": 73,
+          "win_rate_score": -0.31666666666666665
+        },
+        {
+          "strategy": 41,
+          "trueskill_rank": 76,
+          "trueskill_shared_rank": 76,
+          "trueskill_percentile": 0.05416666666666667,
+          "win_rate_rank": 78,
+          "win_rate_shared_rank": 73,
+          "win_rate_score": -0.31666666666666665
+        },
+        {
+          "strategy": 0,
+          "trueskill_rank": 77,
+          "trueskill_shared_rank": 77,
+          "trueskill_percentile": 0.052083333333333336,
+          "win_rate_rank": 73,
+          "win_rate_shared_rank": 73,
+          "win_rate_score": -0.31666666666666665
+        },
+        {
+          "strategy": 1,
+          "trueskill_rank": 78,
+          "trueskill_shared_rank": 78,
+          "trueskill_percentile": 0.04791666666666666,
+          "win_rate_rank": 74,
+          "win_rate_shared_rank": 73,
+          "win_rate_score": -0.31666666666666665
+        },
+        {
+          "strategy": 60,
+          "trueskill_rank": 79,
+          "trueskill_shared_rank": 79,
+          "trueskill_percentile": 0.04583333333333334,
+          "win_rate_rank": 79,
+          "win_rate_shared_rank": 73,
+          "win_rate_score": -0.31666666666666665
+        },
+        {
+          "strategy": 61,
+          "trueskill_rank": 80,
+          "trueskill_shared_rank": 80,
+          "trueskill_percentile": 0.03958333333333333,
+          "win_rate_rank": 80,
+          "win_rate_shared_rank": 73,
+          "win_rate_score": -0.31666666666666665
+        }
+      ]
+    }
+  },
+  "shape_timings": {
+    "strict": {
+      "2": {
+        "1>1": {
+          "count": 71343,
+          "rating_seconds": 12.522000300290529,
+          "ms_per_update": 0.17551827509763437
+        }
+      },
+      "4": {
+        "1>1>1>1": {
+          "count": 33679,
+          "rating_seconds": 24.091657598270103,
+          "ms_per_update": 0.7153317378268388
+        },
+        "1>1>2": {
+          "count": 1922,
+          "rating_seconds": 1.2575151997734793,
+          "ms_per_update": 0.654274297488803
+        },
+        "1>2>1": {
+          "count": 283,
+          "rating_seconds": 0.20092289958847687,
+          "ms_per_update": 0.7099749102066321
+        },
+        "1>3": {
+          "count": 112,
+          "rating_seconds": 0.07693039969308302,
+          "ms_per_update": 0.6868785686882413
+        }
+      },
+      "5": {
+        "1>1>1>1>1": {
+          "count": 25493,
+          "rating_seconds": 24.81829190044664,
+          "ms_per_update": 0.9735335935530004
+        },
+        "1>1>1>2": {
+          "count": 2370,
+          "rating_seconds": 2.2924163007410243,
+          "ms_per_update": 0.967264261916044
+        },
+        "1>1>3": {
+          "count": 188,
+          "rating_seconds": 0.18310609966283664,
+          "ms_per_update": 0.9739686152278545
+        },
+        "1>1>2>1": {
+          "count": 369,
+          "rating_seconds": 0.3559750005370006,
+          "ms_per_update": 0.9647018984742564
+        },
+        "1>2>1>1": {
+          "count": 349,
+          "rating_seconds": 0.33467060030670837,
+          "ms_per_update": 0.9589415481567575
+        },
+        "1>4": {
+          "count": 7,
+          "rating_seconds": 0.006251300044823438,
+          "ms_per_update": 0.8930428635462054
+        },
+        "1>2>2": {
+          "count": 22,
+          "rating_seconds": 0.020653699932154268,
+          "ms_per_update": 0.9388045423706486
+        },
+        "1>3>1": {
+          "count": 2,
+          "rating_seconds": 0.0019075999734923244,
+          "ms_per_update": 0.9537999867461622
+        }
+      }
+    },
+    "unordered": {
+      "2": {
+        "1>1": {
+          "count": 71343,
+          "rating_seconds": 11.619680113217328,
+          "ms_per_update": 0.16287064061249637
+        }
+      },
+      "4": {
+        "1>1>1>1": {
+          "count": 33679,
+          "rating_seconds": 23.511286292166915,
+          "ms_per_update": 0.6980992990340246
+        },
+        "1>1>2": {
+          "count": 1922,
+          "rating_seconds": 4.026401401555631,
+          "ms_per_update": 2.094901873858289
+        },
+        "1>2>1": {
+          "count": 283,
+          "rating_seconds": 8.004936299810652,
+          "ms_per_update": 28.285993992263787
+        },
+        "1>3": {
+          "count": 112,
+          "rating_seconds": 0.17027579981368035,
+          "ms_per_update": 1.5203196411935747
+        }
+      },
+      "5": {
+        "1>1>1>1>1": {
+          "count": 25493,
+          "rating_seconds": 23.747247999184765,
+          "ms_per_update": 0.9315203388845865
+        },
+        "1>1>1>2": {
+          "count": 2370,
+          "rating_seconds": 7.256468399835285,
+          "ms_per_update": 3.061801012588728
+        },
+        "1>1>3": {
+          "count": 188,
+          "rating_seconds": 0.45699339953716844,
+          "ms_per_update": 2.4308159549849386
+        },
+        "1>1>2>1": {
+          "count": 369,
+          "rating_seconds": 10.513993999862578,
+          "ms_per_update": 28.493208671714303
+        },
+        "1>2>1>1": {
+          "count": 349,
+          "rating_seconds": 10.875803800066933,
+          "ms_per_update": 31.162761604776314
+        },
+        "1>4": {
+          "count": 7,
+          "rating_seconds": 0.011612099944613874,
+          "ms_per_update": 1.6588714206591249
+        },
+        "1>2>2": {
+          "count": 22,
+          "rating_seconds": 1.152908899995964,
+          "ms_per_update": 52.404949999816544
+        },
+        "1>3>1": {
+          "count": 2,
+          "rating_seconds": 0.060222100000828505,
+          "ms_per_update": 30.111050000414252
+        }
+      }
+    }
+  },
+  "elapsed_seconds": {
+    "strict": 74.56311349995667,
+    "unordered": 109.50298849999672
+  },
+  "peak_working_set_mib": {
+    "strict": 242.96875,
+    "unordered": 253.421875
+  },
+  "production_extrapolation": {
+    "counts_by_root": {
+      "106": {
+        "2": 10993602,
+        "3": 7389636,
+        "4": 5546553,
+        "5": 4437576,
+        "6": 3697993,
+        "8": 2773500,
+        "10": 2218800,
+        "12": 1849000
+      },
+      "107": {
+        "2": 10992664,
+        "3": 7389690,
+        "4": 5546560,
+        "5": 4437566,
+        "6": 3698000,
+        "8": 2773500,
+        "10": 2218800,
+        "12": 1849000
+      }
+    },
+    "per_k": {
+      "2": {
+        "completed": 21986266,
+        "tie_rate": 0,
+        "distinct_ms": 0.17551827509763437,
+        "tied_ms_observed": 0,
+        "strict_ms": 0.17551827509763437,
+        "serial_one_pass_days": {
+          "strict": 0.044664253288863025,
+          "bottom": 0.044664253288863025,
+          "25_percent_interior": 0.044664253288863025,
+          "all_eligible_interior": 0.044664253288863025
+        }
+      },
+      "3": {
+        "completed": 14779326,
+        "tie_rate": 0.034,
+        "strict_ms": 0.3869250019003327,
+        "serial_one_pass_days": {
+          "strict": 0.06618623542402356,
+          "bottom": 0.0687478655076072,
+          "25_percent_interior": 0.0687478655076072,
+          "all_eligible_interior": 0.0687478655076072
+        }
+      },
+      "4": {
+        "completed": 11093113,
+        "tie_rate": 0.074,
+        "distinct_ms": 0.6980992990340246,
+        "tied_ms_observed": 5.266125809745344,
+        "strict_ms": 0.7119409405857635,
+        "serial_one_pass_days": {
+          "strict": 0.09140788545421483,
+          "bottom": 0.13303175168297032,
+          "25_percent_interior": 0.13303175168297032,
+          "all_eligible_interior": 0.13303175168297032
+        }
+      },
+      "5": {
+        "completed": 8875142,
+        "tie_rate": 0.125,
+        "distinct_ms": 0.9315203388845865,
+        "tied_ms_observed": 9.17085052895173,
+        "strict_ms": 0.9726830729737735,
+        "serial_one_pass_days": {
+          "strict": 0.09991551381526162,
+          "bottom": 0.20148181089358144,
+          "25_percent_interior": 0.20148181089358144,
+          "all_eligible_interior": 0.20148181089358144
+        }
+      },
+      "6": {
+        "completed": 7395993,
+        "tie_rate": 0.185,
+        "strict_ms": 1.0282416672756274,
+        "serial_one_pass_days": {
+          "strict": 0.08801930756341284,
+          "bottom": 0.1280973575693415,
+          "25_percent_interior": 0.4337574508626346,
+          "all_eligible_interior": 1.3507377307425137
+        }
+      },
+      "8": {
+        "completed": 5547000,
+        "tie_rate": 0.319,
+        "strict_ms": 1.5117166670582567,
+        "serial_one_pass_days": {
+          "strict": 0.09705430963162211,
+          "bottom": 0.21556016407248926,
+          "25_percent_interior": 1.126625739123365,
+          "all_eligible_interior": 3.8598224642759913
+        }
+      },
+      "10": {
+        "completed": 4437600,
+        "tie_rate": 0.459,
+        "strict_ms": 2.4173666655163593,
+        "serial_one_pass_days": {
+          "strict": 0.12415863790388189,
+          "bottom": 0.33875939078951356,
+          "25_percent_interior": 1.467245493883291,
+          "all_eligible_interior": 4.852703803164623
+        }
+      },
+      "12": {
+        "completed": 3698000,
+        "tie_rate": 0.589,
+        "strict_ms": 2.5209916687648124,
+        "serial_one_pass_days": {
+          "strict": 0.10790077767467914,
+          "bottom": 0.4342870233076785,
+          "25_percent_interior": 1.1533970019606836,
+          "all_eligible_interior": 3.3107269379196986
+        }
+      }
+    },
+    "one_full_pass_days": {
+      "strict": 0.719306920755959,
+      "bottom": 1.5646296171120448,
+      "25_percent_interior": 4.628951367202996,
+      "all_eligible_interior": 13.821916617475848
+    },
+    "workflow_3p8_equivalent_pass_days": {
+      "strict": 2.733366298872644,
+      "bottom": 5.94559254502577,
+      "25_percent_interior": 17.590015195371382,
+      "all_eligible_interior": 52.52328314640822
+    },
+    "hybrid_main_only_plus_strict_diagnostics_days": {
+      "strict": 2.733366298872644,
+      "bottom": 3.57868899522873,
+      "25_percent_interior": 6.643010745319681,
+      "all_eligible_interior": 15.835975995592534
+    }
+  }
+}

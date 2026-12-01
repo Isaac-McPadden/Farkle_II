@@ -1,0 +1,6 @@
+# Keep the exact source bytes named in the T4 evidence hashes.
+phase_6c_t/candidate.py -text whitespace=cr-at-eol
+phase_6c_t4/replay.py -text whitespace=cr-at-eol,-blank-at-eof
+phase_6c_t4/compare.py -text
+# The comparison also authenticates the raw JSON bytes of each replay cell.
+phase_6c_t4/results/*.json -text whitespace=cr-at-eol

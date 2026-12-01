@@ -79,6 +79,26 @@ sidecars. It uses synthetic rating, HGB, and RNG reporting inputs where those
 analyses are outside the closeout. It leaves full release qualification and
 the separate TrueSkill pilot pending.
 
+## Phase 6C-T closeout
+
+The adoption decision after T4 retains the current production TrueSkill
+method and closes the pilot without the T5 historical replay. The pilot
+integrates over unobserved ordering within tied loser groups while
+preserving official winners and order between score groups. Independent
+posterior checks support its behavior on small tables. In the fixed 68/69
+experiment the corrected Phase C admission policy selected strategy 7
+over 47 at an equal TrueSkill cutoff score. Strategy 7 already qualified
+through win rate, so the combined H2H family fell from ten to nine.
+Held-out predictive changes were marginal. Interior ties made projected
+production costs substantial and uncertain across the main and diagnostic
+rating passes.
+
+Retention is a computational and methodological trade-off. The reporting
+limitation still applies. Official ordinal loser placements resolve equal
+losing scores by original seat order, which can affect TrueSkill screening
+and H2H candidate admission. The retained observations predate the revised
+rules and strategy roster. [Phase 6C-T research archive](../pilots/README.md)
+
 ## Phase 6C-B closeout
 
 Phase B began at Phase A revision `a08bc7a3`. The accepted increments were
