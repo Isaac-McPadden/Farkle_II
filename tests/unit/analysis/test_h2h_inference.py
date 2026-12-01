@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
+from statistics import NormalDist
 from typing import Any, cast
 from unittest.mock import patch
 
@@ -11,30 +12,34 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from scipy.optimize import minimize_scalar
+from scipy.special import xlog1py, xlogy
 from scipy.stats import norm
-from statsmodels.stats.proportion import (
-    confint_proportions_2indep,
-)
-from statsmodels.stats.proportion import (
-    test_proportions_2indep as statsmodels_score_test,
-)
 from tests.helpers.artifact_sidecars import clean_test_code_identity
 from tests.helpers.h2h_oracle import execute_oracle, plan_oracle
 from tests.unit.analysis.test_h2h_schedule import _write_frozen_family
 
-from farkle.analysis import h2h_schedule
+from farkle.analysis import h2h_inference, h2h_schedule
 from farkle.analysis.h2h_inference import (
+    _constrained_probabilities,
+    _score_statistic_at_difference,
+    pair_conclusions,
     run_h2h_inference,
     score_difference_interval,
     two_proportion_score_test,
 )
 from farkle.analysis.h2h_schedule import SCORE_TEST_ID
 from farkle.config import AppConfig, ArtifactScope, IOConfig, SimConfig
-from farkle.utils.artifact_contract import make_artifact_sidecar, validate_artifact_sidecar
+from farkle.utils.artifact_contract import (
+    make_artifact_sidecar,
+    sidecar_path,
+    validate_artifact_sidecar,
+)
 from farkle.utils.artifacts import (
     write_json_artifact_atomic,
     write_parquet_artifact_atomic,
 )
+from farkle.utils.authenticated_contract import load_authenticated_sidecar
 from farkle.utils.scientific_runtime import numerical_observation
 
 
@@ -148,39 +153,155 @@ def test_score_interval_contains_observed_difference() -> None:
     assert high < 1.0
 
 
-def test_score_test_and_interval_match_statsmodels_oracles() -> None:
-    observed = two_proportion_score_test(73, 120, 51, 115)
-    expected = cast(
-        Any,
-        statsmodels_score_test(
-            73,
-            120,
-            51,
-            115,
-            value=0,
-            method="score",
-            compare="diff",
-            alternative="two-sided",
-            correction=False,
-            return_results=True,
-        ),
+def _likelihood_reference(
+    x1: int, n1: int, x2: int, n2: int, difference: float
+) -> tuple[float, float]:
+    """Maximize the original likelihood values over p2, including the end points."""
+
+    lo = max(0.0, -difference)
+    hi = min(1.0, 1.0 - difference)
+    if lo == hi:
+        return lo + difference, lo
+
+    def loss(p2: float) -> float:
+        p1 = p2 + difference
+        return -float(xlogy(x1, p1) + xlog1py(n1 - x1, -p1) + xlogy(x2, p2) + xlog1py(n2 - x2, -p2))
+
+    interior = float(
+        minimize_scalar(loss, bounds=(lo, hi), method="bounded", options={"xatol": 1e-15}).x
     )
-    expected_interval = confint_proportions_2indep(
-        73,
-        120,
-        51,
-        115,
-        method="score",
-        compare="diff",
-        alpha=0.02,
-        correction=False,
+    fit = min((lo, hi, interior), key=loss)
+    return fit + difference, fit
+
+
+def _score_reference(x1: int, n1: int, x2: int, n2: int, difference: float) -> float:
+    p1, p2 = _likelihood_reference(x1, n1, x2, n2, difference)
+    variance = (p1 - p1 * p1) / n1 + (p2 - p2 * p2) / n2
+    discrepancy = x1 / n1 - x2 / n2 - difference
+    if variance:
+        return discrepancy / math.sqrt(variance)
+    return math.copysign(math.inf, discrepancy) if discrepancy else 0.0
+
+
+def _interval_reference(x1: int, n1: int, x2: int, n2: int, alpha: float) -> tuple[float, float]:
+    """Bisect from each physical extreme to the observed estimate."""
+
+    critical = NormalDist().inv_cdf(1.0 - alpha / 2.0)
+    observed = x1 / n1 - x2 / n2
+
+    def endpoint(outside: float) -> float:
+        inside = observed
+        for _ in range(48):
+            midpoint = (inside + outside) / 2
+            if abs(_score_reference(x1, n1, x2, n2, midpoint)) <= critical:
+                inside = midpoint
+            else:
+                outside = midpoint
+        return (inside + outside) / 2
+
+    return endpoint(-1.0), endpoint(1.0)
+
+
+@pytest.mark.parametrize(
+    "counts,difference,boundary",
+    [
+        ((73, 120, 51, 115), 0.0, None),
+        ((73, 120, 51, 115), 0.25, None),
+        ((51, 115, 73, 120), -0.25, None),
+        ((0, 23, 0, 71), 0.25, (0.25, 0.0)),
+        ((23, 23, 71, 71), 0.25, (1.0, 0.75)),
+        ((0, 23, 71, 71), -0.75, (0.25, 1.0)),
+        ((0, 71, 10, 23), -0.6, (0.0, 0.6)),
+        ((0, 23, 70, 71), -1.0, (0.0, 1.0)),
+        ((23, 23, 0, 71), 1.0, (1.0, 0.0)),
+    ],
+)
+def test_constrained_fit_and_score_against_binomial_likelihood(
+    counts: tuple[int, int, int, int],
+    difference: float,
+    boundary: tuple[float, float] | None,
+) -> None:
+    p1, q1, p2, q2 = _constrained_probabilities(*counts, difference)
+    assert p1 - p2 == pytest.approx(difference, abs=2e-16)
+    assert (p1 + q1, p2 + q2) == pytest.approx((1.0, 1.0), abs=2e-16)
+    assert (p1, p2) == pytest.approx(_likelihood_reference(*counts, difference), abs=3e-8, rel=0)
+    if boundary is not None:
+        assert (p1, p2) == boundary
+    assert _score_statistic_at_difference(*counts, difference) == pytest.approx(
+        _score_reference(*counts, difference), abs=1e-7, rel=0
     )
 
-    assert observed.statistic == pytest.approx(expected.statistic)
-    assert observed.p_value == pytest.approx(expected.pvalue)
-    assert score_difference_interval(73, 120, 51, 115, alpha=0.02) == pytest.approx(
-        expected_interval
+
+@pytest.mark.parametrize(
+    "counts,alpha",
+    [
+        ((73, 120, 51, 115), 0.02),
+        ((3, 17, 24, 37), 0.05),
+        ((0, 23, 0, 71), 0.05),
+        ((23, 23, 71, 71), 0.02),
+        ((0, 23, 71, 71), 0.05),
+        ((0, 23, 34, 71), 0.02),
+        ((11, 22, 36, 72), 0.05),
+        ((2_209, 3_966, 2_019, 3_966), 0.05 / 2_926),
+    ],
+)
+def test_score_interval_against_independent_inversion(
+    counts: tuple[int, int, int, int], alpha: float
+) -> None:
+    low, high = score_difference_interval(*counts, alpha=alpha)
+    assert (low, high) == pytest.approx(_interval_reference(*counts, alpha), abs=3e-9, rel=0)
+    reversed_counts = (*counts[2:], *counts[:2])
+    assert score_difference_interval(*reversed_counts, alpha=alpha) == pytest.approx(
+        (-high, -low), abs=3e-15, rel=0
     )
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    "counts,expected",
+    [
+        # The retained pair 1080 (strategies 153 and 2269), and one more seat-1 A win.
+        ((2_231, 4_164, 2_192, 4_164), "equivalent"),
+        pytest.param((2_192, 4_164, 2_231, 4_164), "equivalent", id="retained-2279"),
+        pytest.param((2_228, 4_164, 2_189, 4_164), "equivalent", id="retained-3226"),
+        pytest.param((2_191, 4_164, 2_230, 4_164), "equivalent", id="retained-4887"),
+        ((2_232, 4_164, 2_192, 4_164), "unresolved"),
+        ((2_658, 4_164, 2_200, 4_164), "statistical_only"),
+        ((2_659, 4_164, 2_200, 4_164), "practical_dominance"),
+    ],
+)
+def test_independent_intervals_straddle_practical_thresholds(
+    counts: tuple[int, int, int, int], expected: str, reverse: bool
+) -> None:
+    alpha = 0.02 / 5_671
+    is_witness = counts == (2_231, 4_164, 2_192, 4_164)
+    if reverse:
+        counts = (*counts[2:], *counts[:2])
+    reference_low, reference_high = _interval_reference(*counts, alpha)
+    low, high = score_difference_interval(*counts, alpha=alpha)
+    assert (low, high) == pytest.approx((reference_low, reference_high), abs=3e-9, rel=0)
+
+    if is_witness:
+        # The balanced effect is half the raw proportion difference.
+        witness = -low / 2 if reverse else high / 2
+        assert witness == pytest.approx(0.0299972319, abs=5e-11, rel=0)
+
+    result = two_proportion_score_test(*counts)
+    decision = pair_conclusions(
+        eligible=True,
+        holm_reject=result.p_value <= alpha,
+        effect=result.difference / 2,
+        low=low / 2,
+        high=high / 2,
+        practical_delta=0.03,
+        delta_equivalence=0.03,
+    )
+    direction = "b" if reverse else "a"
+    if expected == "statistical_only":
+        expected = f"statistical_only_advantage_{direction}"
+    elif expected == "practical_dominance":
+        expected = f"practical_dominance_{direction}"
+    assert decision["decision_class"] == expected
 
 
 def test_score_interval_completes_boundary_outcomes_symmetrically() -> None:
@@ -197,15 +318,25 @@ def test_score_interval_completes_boundary_outcomes_symmetrically() -> None:
     assert all_success == pytest.approx(all_failure)
 
 
-def test_score_interval_rebrackets_tiny_alpha_without_changing_the_test() -> None:
-    alpha = 0.05 / 2_926
-    observed = 2_209 / 3_966 - 2_019 / 3_966
+def test_inference_preserves_previous_method_outputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg = _cfg(tmp_path)
+    _publish_inputs(cfg, [("1", "2", 100, 55, 45)])
+    with monkeypatch.context() as prior:
+        prior.setattr(h2h_inference, "_INFERENCE_METHOD_VERSION", 3)
+        prior.setattr(h2h_inference, "_INTERVAL_METHOD_VERSION", 1)
+        prior.setattr(
+            h2h_inference, "_INTERVAL_METHOD", "independent_two_proportion_score_inversion_v1"
+        )
+        previous = run_h2h_inference(cfg)
+    paths = (*previous.all_paths, *(sidecar_path(path) for path in previous.all_paths))
+    before = {path: path.read_bytes() for path in paths}
 
-    low, high = score_difference_interval(2_209, 3_966, 2_019, 3_966, alpha=alpha)
+    with pytest.raises(ValueError, match="Incompatible H2H inference method"):
+        run_h2h_inference(cfg, force=True)
 
-    assert math.isfinite(low)
-    assert math.isfinite(high)
-    assert low < observed < high
+    assert before == {path: path.read_bytes() for path in paths}
 
 
 def test_h2h_inference_accepts_complete_boundary_counts(tmp_path: Path) -> None:
@@ -221,6 +352,14 @@ def test_h2h_inference_accepts_complete_boundary_counts(tmp_path: Path) -> None:
 
     artifacts = run_h2h_inference(cfg)
 
+    for path in artifacts.all_paths:
+        sidecar = load_authenticated_sidecar(path)
+        assert sidecar.method_contract.method_version == 4
+        assert sidecar.versions.method_versions["h2h_score_interval_method_version"] == 2
+        assert sidecar.versions.method_versions["h2h_method_version"] == 2
+    assert (
+        load_authenticated_sidecar(cfg.h2h_order_counts_path()).method_contract.method_version == 1
+    )
     inference = pq.read_table(artifacts.pairwise_inference).to_pandas()
     diagnostics = pq.read_table(artifacts.root_pairwise_diagnostics).to_pandas()
     assert len(inference) == 3

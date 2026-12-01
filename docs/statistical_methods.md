@@ -150,6 +150,13 @@ finite-grid associations, not causal effects.
   simultaneous bounds inside the configured tolerance, including when Holm
   rejects. Mixed display labels append `_and_equivalent`. The production 0.03
   tolerance is a declared cost/resolution compromise, not universal negligibility.
+  Interval method `independent_two_proportion_score_inversion_v2` maximizes
+  the binomial likelihood over the feasible probabilities at each raw
+  difference, including boundary maxima. It inverts the uncorrected score
+  statistic at the ordinary and Bonferroni levels and halves the raw endpoints
+  for the balanced effect. This interval version belongs to the inference
+  publication. The frozen schedule continues to use the zero-difference
+  score-test identity for power and Holm testing.
 - `analysis/dominance.py`: separate practical/statistical graphs, SCC cycles,
   condensation fronts, noninferential within-front order, and direct practical
   dominance over all finalists for unique best. Equivalent statistical advantages

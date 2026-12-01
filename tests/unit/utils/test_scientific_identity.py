@@ -168,6 +168,27 @@ def test_source_and_documentation_changes(source_tree):
     assert digest(RATING, repo=source_tree) != original_rating
 
 
+def test_h2h_interval_source_changes_inference_and_consumers_only(tmp_path):
+    upstream = [SIM, PAIR_RATING, Producer("pair", "h2h_power"), Producer("pair", "h2h_execute")]
+    downstream = [
+        Producer("pair", stage)
+        for stage in ("h2h_inference", "h2h_digest", "agreement", "reporting")
+    ]
+    producers = upstream + downstream
+    for file in set().union(*(dependencies_for(producer).source_files for producer in producers)):
+        dest = tmp_path / file
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        copyfile(ROOT / file, dest)
+    before = {producer: digest(producer, repo=tmp_path) for producer in producers}
+
+    (tmp_path / "src/farkle/analysis/h2h_inference.py").write_text(
+        "# changed interval implementation"
+    )
+
+    assert all(digest(producer, repo=tmp_path) == before[producer] for producer in upstream)
+    assert all(digest(producer, repo=tmp_path) != before[producer] for producer in downstream)
+
+
 @pytest.mark.parametrize(
     "file",
     [

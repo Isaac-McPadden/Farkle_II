@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import json
 import math
-import warnings
 from collections.abc import Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, cast
@@ -15,8 +15,8 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 from scipy.optimize import brentq
+from scipy.special import ndtri_exp
 from scipy.stats import norm
-from statsmodels.stats.proportion import confint_proportions_2indep
 
 from farkle.analysis.h2h_schedule import (
     H2H_CONDITIONING,
@@ -27,6 +27,11 @@ from farkle.analysis.h2h_schedule import (
 from farkle.config import AppConfig, ArtifactScope
 from farkle.utils.artifact_contract import make_artifact_sidecar, validate_artifact_sidecar
 from farkle.utils.artifacts import write_parquet_artifact_atomic
+from farkle.utils.authenticated_contract import (
+    CorruptSidecarError,
+    MissingSidecarError,
+    load_authenticated_sidecar,
+)
 from farkle.utils.stage_completion import (
     CompletionState,
     stage_done_path,
@@ -35,7 +40,9 @@ from farkle.utils.stage_completion import (
 )
 from farkle.utils.strategy_ids import canonical_strategy_ids, require_strategy_id_field
 
-_INTERVAL_METHOD: Final = "independent_two_proportion_score_inversion_v1"
+_INTERVAL_METHOD_VERSION: Final = 2
+_INTERVAL_METHOD: Final = f"independent_two_proportion_score_inversion_v{_INTERVAL_METHOD_VERSION}"
+_INFERENCE_METHOD_VERSION: Final = 4
 
 
 @dataclass(frozen=True)
@@ -115,28 +122,71 @@ def score_difference_interval(
         raise ValueError("score intervals require positive sample sizes")
     if not 0 <= count1 <= nobs1 or not 0 <= count2 <= nobs2:
         raise ValueError("score interval counts must lie within their sample sizes")
-    try:
-        # Statsmodels uses a fast closed-form constrained estimate, but its
-        # endpoint evaluations and guessed Brent brackets are undefined for
-        # valid 0/1 outcomes. Keep its established results whenever available.
-        with warnings.catch_warnings(), np.errstate(divide="ignore", invalid="ignore"):
-            warnings.simplefilter("ignore", RuntimeWarning)
-            low, high = confint_proportions_2indep(
-                count1,
-                nobs1,
-                count2,
-                nobs2,
-                method="score",
-                compare="diff",
-                alpha=alpha,
-                correction=False,
-            )
-        observed = count1 / nobs1 - count2 / nobs2
-        if math.isfinite(low) and math.isfinite(high) and low <= observed <= high:
-            return max(-1.0, float(low)), min(1.0, float(high))
-    except ValueError:
-        pass
-    return _score_difference_interval_fallback(count1, nobs1, count2, nobs2, alpha=alpha)
+    observed = count1 / nobs1 - count2 / nobs2
+    critical_value = -float(ndtri_exp(math.log(alpha) - math.log(2.0)))
+
+    def objective(difference: float) -> float:
+        statistic = _score_statistic_at_difference(count1, nobs1, count2, nobs2, difference)
+        return abs(statistic) - critical_value
+
+    # On either side of the observed difference, the absolute score increases
+    # outwards. At an interior fit its square is the absolute discrepancy
+    # times the common magnitude of the two likelihood gradients. Both
+    # increase outwards. A fitted boundary group has zero discrepancy and
+    # variance, leaving the same identity for the other group.
+    low = -1.0 if observed == -1.0 else float(brentq(objective, -1.0, observed, xtol=1e-15))
+    high = 1.0 if observed == 1.0 else float(brentq(objective, observed, 1.0, xtol=1e-15))
+    return low, high
+
+
+def _constrained_probabilities(
+    count1: int,
+    nobs1: int,
+    count2: int,
+    nobs2: int,
+    difference: float,
+) -> tuple[float, float, float, float]:
+    """Fit both success and failure probabilities under p1 - p2 = difference."""
+
+    failures1 = nobs1 - count1
+    failures2 = nobs2 - count2
+    if difference == 0.0:
+        total = nobs1 + nobs2
+        success = (count1 + count2) / total
+        failure = (failures1 + failures2) / total
+        return success, failure, success, failure
+
+    # Map [0, 1] onto the feasible interval for p2. Compute failure
+    # probabilities directly so the derivative is stable close to 1.
+    positive = max(difference, 0.0)
+    negative = max(-difference, 0.0)
+    width = 1.0 - abs(difference)
+
+    def probabilities(position: float) -> tuple[float, float, float, float]:
+        success = width * position
+        failure = width * (1.0 - position)
+        return positive + success, negative + failure, negative + success, positive + failure
+
+    def gradient(position: float) -> float:
+        p1, q1, p2, q2 = probabilities(position)
+        if (count1 and p1 == 0.0) or (count2 and p2 == 0.0):
+            return math.inf
+        if (failures1 and q1 == 0.0) or (failures2 and q2 == 0.0):
+            return -math.inf
+        return (
+            (count1 / p1 if count1 else 0.0)
+            + (count2 / p2 if count2 else 0.0)
+            - (failures1 / q1 if failures1 else 0.0)
+            - (failures2 / q2 if failures2 else 0.0)
+        )
+
+    # The log likelihood is strictly concave on the feasible interior.
+    # Its one-sided gradients also identify maxima at either boundary.
+    if width == 0.0 or gradient(0.0) <= 0.0:
+        return probabilities(0.0)
+    if gradient(1.0) >= 0.0:
+        return probabilities(1.0)
+    return probabilities(float(brentq(gradient, 0.0, 1.0, xtol=1e-15)))
 
 
 def _score_statistic_at_difference(
@@ -146,135 +196,16 @@ def _score_statistic_at_difference(
     nobs2: int,
     difference: float,
 ) -> float:
-    """Evaluate Statsmodels' uncorrected constrained score statistic robustly."""
+    """Evaluate the uncorrected score statistic at the constrained fit."""
 
-    observed = count1 / nobs1 - count2 / nobs2
-    if difference <= -1.0:
-        null_prop1, null_prop2 = 0.0, 1.0
-    elif difference >= 1.0:
-        null_prop1, null_prop2 = 1.0, 0.0
-    elif difference == 0.0:
-        constrained_null_rate = (count1 + count2) / (nobs1 + nobs2)
-        null_prop1 = null_prop2 = constrained_null_rate
-    else:
-        total_n = nobs1 + nobs2
-        total_count = count1 + count2
-        cubic_2 = (nobs1 + 2 * nobs2) * difference - total_n - total_count
-        cubic_1 = (count2 * difference - total_n - 2 * count2) * difference + total_count
-        cubic_0 = count2 * difference * (1.0 - difference)
-        q_value = (
-            (cubic_2 / (3 * total_n)) ** 3
-            - cubic_1 * cubic_2 / (6 * total_n**2)
-            + cubic_0 / (2 * total_n)
-        )
-        radicand = (cubic_2 / (3 * total_n)) ** 2 - cubic_1 / (3 * total_n)
-        cubic_p = math.copysign(math.sqrt(max(0.0, radicand)), q_value) if q_value != 0.0 else 0.0
-        if cubic_p == 0.0:
-            null_prop2 = -cubic_2 / (3 * total_n)
-        else:
-            cosine_argument = max(-1.0, min(1.0, q_value / cubic_p**3))
-            angle = (math.pi + math.acos(cosine_argument)) / 3.0
-            null_prop2 = 2.0 * cubic_p * math.cos(angle) - cubic_2 / (3 * total_n)
-        null_prop1 = null_prop2 + difference
-        null_prop1 = max(0.0, min(1.0, null_prop1))
-        null_prop2 = max(0.0, min(1.0, null_prop2))
-
-    variance = null_prop1 * (1.0 - null_prop1) / nobs1 + null_prop2 * (1.0 - null_prop2) / nobs2
-    numerator = observed - difference
+    p1, q1, p2, q2 = _constrained_probabilities(count1, nobs1, count2, nobs2, difference)
+    variance = p1 * q1 / nobs1 + p2 * q2 / nobs2
+    numerator = (count1 / nobs1 - count2 / nobs2) - difference
     if variance > 0.0:
         return numerator / math.sqrt(variance)
     if numerator == 0.0:
         return 0.0
     return math.copysign(math.inf, numerator)
-
-
-def _score_interval_bound(
-    count1: int,
-    nobs1: int,
-    count2: int,
-    nobs2: int,
-    *,
-    observed: float,
-    endpoint: float,
-    critical_value: float,
-) -> float:
-    """Find the first score-test rejection moving outward from the estimate."""
-
-    if observed == endpoint:
-        return endpoint
-
-    def objective(difference: float) -> float:
-        statistic = _score_statistic_at_difference(count1, nobs1, count2, nobs2, difference)
-        if math.isnan(statistic):
-            raise RuntimeError("score interval fallback produced an undefined statistic")
-        if math.isinf(statistic):
-            return 1.0
-        return abs(statistic) - critical_value
-
-    previous = observed
-    span = endpoint - observed
-    for exponent in range(52, -1, -1):
-        candidate = observed + span * 2.0**-exponent
-        if candidate == previous:
-            continue
-        if objective(candidate) >= 0.0:
-            return float(
-                brentq(
-                    objective,
-                    min(previous, candidate),
-                    max(previous, candidate),
-                    xtol=1e-12,
-                    rtol=1e-14,
-                )
-            )
-        previous = candidate
-    raise RuntimeError("score interval fallback could not bracket a confidence bound")
-
-
-def _score_difference_interval_fallback(
-    count1: int,
-    nobs1: int,
-    count2: int,
-    nobs2: int,
-    *,
-    alpha: float,
-) -> tuple[float, float]:
-    """Complete score inversion for boundary outcomes and failed library brackets."""
-
-    observed = count1 / nobs1 - count2 / nobs2
-    if observed > 0.0:
-        swapped_low, swapped_high = _score_difference_interval_fallback(
-            count2,
-            nobs2,
-            count1,
-            nobs1,
-            alpha=alpha,
-        )
-        return -swapped_high, -swapped_low
-
-    critical_value = float(norm.isf(alpha / 2.0))
-    low = _score_interval_bound(
-        count1,
-        nobs1,
-        count2,
-        nobs2,
-        observed=observed,
-        endpoint=-1.0,
-        critical_value=critical_value,
-    )
-    high = _score_interval_bound(
-        count1,
-        nobs1,
-        count2,
-        nobs2,
-        observed=observed,
-        endpoint=1.0,
-        critical_value=critical_value,
-    )
-    if count1 == count2 and nobs1 == nobs2:
-        symmetric = max(abs(low), abs(high))
-        return -symmetric, symmetric
-    return low, high
 
 
 def _holm_adjust(p_values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -1166,6 +1097,18 @@ def _write_frame(
                 frame[column],
                 context=f"{operation} {column}",
             )
+    method_contract = h2h_method_contract(
+        cfg,
+        operation,
+        family_hash=str(plan["family_hash"]),
+        schedule_hash=str(plan["schedule_hash"]),
+    )
+    # Version the inference publication independently of the frozen schedule.
+    method_contract.setdefault("parameters", {}).update(
+        method_version=_INFERENCE_METHOD_VERSION,
+        h2h_score_interval_method_version=_INTERVAL_METHOD_VERSION,
+        interval_method_id=_INTERVAL_METHOD,
+    )
     sidecar = make_artifact_sidecar(
         cfg,
         path,
@@ -1186,12 +1129,7 @@ def _write_frame(
         required_player_counts=[2],
         missing_cell_policy="fail",
         seed_scope="both_roots_combined" if len(roots) == 2 else "single_root",
-        method_contract=h2h_method_contract(
-            cfg,
-            operation,
-            family_hash=str(plan["family_hash"]),
-            schedule_hash=str(plan["schedule_hash"]),
-        ),
+        method_contract=method_contract,
     )
     write_parquet_artifact_atomic(
         pa.Table.from_pandas(frame, preserve_index=False),
@@ -1225,6 +1163,17 @@ def run_h2h_inference(cfg: AppConfig, *, force: bool = False) -> H2HInferenceArt
         sidecar_artifacts=list(artifacts.all_paths),
     ):
         return artifacts
+    for path in artifacts.all_paths:
+        with suppress(MissingSidecarError, CorruptSidecarError):
+            previous = load_authenticated_sidecar(path)
+            interval_version = previous.versions.method_versions.get(
+                "h2h_score_interval_method_version"
+            )
+            if interval_version != _INTERVAL_METHOD_VERSION:
+                raise ValueError(
+                    f"Incompatible H2H inference method at {path}; "
+                    "use a separate output namespace to preserve the previous publication"
+                )
     counts, plan = _read_counts(cfg)
     combined = _combine_within_order(counts, plan)
     pair_viable, candidate_status = _viability_status(counts, plan)
