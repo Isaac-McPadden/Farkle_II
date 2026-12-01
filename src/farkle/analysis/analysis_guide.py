@@ -408,7 +408,7 @@ METHODS = {
         "conditioning": "All attempted player-game exposures; safety attempts count as losses. Completed-only W/C is a separate diagnostic.",
         "denominator": "A attempted exposures; C only for labeled completed diagnostics.",
         "weighting": "Within k use exposure counts; across k use published declared weights (equal-k default); roots retain source weights. Unequal exposure mixing is secondary.",
-        "precision": "Published attempted Wilson/batch MCSE and shared-vector bootstrap intervals; rankings/Pareto/maximin remain descriptive.",
+        "precision": "Qualified fixed-strategy/root/k attempted win rates have pointwise 95% exact binomial bounds. Batch and shared-vector bootstrap results are diagnostics. Combined rates, ranks, Pareto membership and maximin are descriptive.",
     },
     "outcome": {
         "computation": "Exact empirical frequencies; inverse empirical CDF Q(q)=min{x:F(x)>=q} at .05/.25/.50/.75/.95. Recorded winner/ranks remain official; descriptive first ties add no wins.",
@@ -440,7 +440,7 @@ METHODS = {
         "conditioning": "Configured rules/grid/k support; H2H root diagnostics condition on completed frozen-family games.",
         "denominator": "Published root/k attempted exposures and certified deterministic batches; diagnostic support is check-specific.",
         "weighting": "Identical common k support and published root/k weights; no favorable filtering.",
-        "precision": "Source Monte Carlo precision and joint discrepancy reference frequencies are descriptive, not heterogeneity or multiple-testing inference. Root agreement is not comprehensive independence evidence.",
+        "precision": "Batch spread and joint discrepancy reference frequencies are fixed-design diagnostics. Standardization requires positive batch spread for each contributing cell.",
     },
     "parameters": {
         "computation": "Ten bounded active-parameter response tables; three prespecified adjacent-level quartets. Observed p11-p10-p01+p00 is separate from OOF corner means; RI enumerates exact matched strategy/fold identities.",

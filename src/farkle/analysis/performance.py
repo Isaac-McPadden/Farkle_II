@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from dataclasses import dataclass
 from math import sqrt
 from pathlib import Path
@@ -12,6 +13,7 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
+from scipy.special import betaincinv
 from scipy.stats import kendalltau, norm, spearmanr, t
 
 from farkle.analysis.all_player_metrics import (
@@ -32,6 +34,7 @@ from farkle.utils.artifact_contract import (
     write_artifact_with_sidecar_atomic,
 )
 from farkle.utils.artifacts import write_parquet_artifact_atomic
+from farkle.utils.authenticated_contract import AuthenticatedSidecar, load_authenticated_sidecar
 from farkle.utils.parallel import (
     ProcessTreeMemoryGuard,
     apply_native_thread_limits,
@@ -47,7 +50,6 @@ from farkle.utils.partitioned_stage import (
 from farkle.utils.random import RandomPurpose, coordinate_rng
 from farkle.utils.scientific_reuse import require_common_strategy_roster
 from farkle.utils.stage_completion import stage_done_path, stage_is_up_to_date, write_stage_done
-from farkle.utils.stats import wilson_ci
 from farkle.utils.strategy_ids import canonical_strategy_ids, require_strategy_id_field
 
 _INPUT_COLUMNS: Final[tuple[str, ...]] = (
@@ -76,6 +78,152 @@ _BATCH_MATRIX_DTYPE: Final[np.dtype[Any]] = np.dtype(
 )
 _BOOTSTRAP_RANGE_SIZE: Final[int] = 50
 _PERFORMANCE_METHOD_VERSION: Final[int] = 2
+_ATTEMPT_PRECISION_VERSION: Final[int] = 1
+_BY_K_PRECISION_METHOD: Final = (
+    f"pointwise_exact_binomial_and_batch_diagnostic_v{_ATTEMPT_PRECISION_VERSION}"
+)
+_ATTEMPT_ALPHA: Final[float] = 0.05
+_ATTEMPT_INTERVAL_COLUMNS: Final = (
+    "attempted_win_ci_low",
+    "attempted_win_ci_high",
+    "attempted_win_interval_status",
+)
+
+
+@dataclass(frozen=True)
+class _MarginalTrialDesign:
+    root_seed: int
+    batches: int
+    shuffles_per_batch: int
+    strategy_count: int
+
+
+def _links_to(publication: AuthenticatedSidecar, path: Path, target: AuthenticatedSidecar) -> bool:
+    return any(
+        edge.artifact == target.artifact and edge.sidecar_sha256 == sha256_file(sidecar_path(path))
+        for edge in publication.source_artifacts
+    )
+
+
+def _marginal_trial_design(
+    cfg: AppConfig, k: int, batch_metrics: Path
+) -> _MarginalTrialDesign | None:
+    """Qualify the unit from native lineage, a unique roster and a fixed workload."""
+
+    workload = cfg.simulation_workload_plan_path(k)
+    roster = cfg.strategy_manifest_root_path()
+    curated = cfg.ingested_rows_curated(k)
+    ingested = cfg.ingested_rows_raw(k)
+    paths = (batch_metrics, curated, ingested, workload, roster)
+    if cfg._game_profile_sha256 is not None or not all(
+        path.is_file() and sidecar_path(path).is_file() for path in paths
+    ):
+        return None
+
+    metadata = tuple(load_authenticated_sidecar(path) for path in paths)
+    designs = [item.stage_identity.immutable_design_identities for item in metadata]
+    ordered_rosters = {design.get("ordered_builtin_roster_v1") for design in designs}
+    if (
+        len(ordered_rosters) != 1
+        or None in ordered_rosters
+        or any("game_profile_sha256" in design for design in designs)
+        or tuple(item.method_contract.procedure for item in metadata)
+        != (
+            "aggregate_player_batch_statistics",
+            "curate_game_rows",
+            "ingest_simulation_rows",
+            "publish_simulation_workload_plan",
+            "publish_strategy_manifest",
+        )
+        or not metadata[2].manifest_roots
+        or not all(
+            _links_to(source, path, target)
+            for source, path, target in zip(metadata[:-1], paths[1:], metadata[1:], strict=True)
+        )
+    ):
+        return None
+
+    validate_artifact_sidecar(workload)
+    validate_artifact_sidecar(roster)
+    plan = json.loads(workload.read_bytes())
+    fields = ("root_seed", "k", "batch_count", "shuffles_per_batch", "strategy_count")
+    if any(type(plan.get(field)) is not int for field in fields):
+        return None
+    root, planned_k, batches, shuffles, size = (plan[field] for field in fields)
+    if (
+        (root, planned_k) != (cfg.sim.seed, k)
+        or min(batches, shuffles, size) <= 0
+        or size % k
+        or plan.get("cap_exceeded") is not False
+        or plan.get("required_shuffles") != batches * shuffles
+        or plan.get("games_per_shuffle") != size // k
+        or plan.get("required_games") != batches * shuffles * (size // k)
+        or pq.ParquetFile(roster).metadata.num_rows != size
+    ):
+        return None
+    return _MarginalTrialDesign(root, batches, shuffles, size)
+
+
+def _marginal_win_intervals(
+    wins: np.ndarray,
+    exposures: np.ndarray,
+    *,
+    qualified: bool,
+    unsupported: str = "model_unverified",
+) -> dict[str, np.ndarray]:
+    """Return pointwise exact bounds only for verified Bernoulli exposures."""
+
+    low = np.full(wins.shape, np.nan)
+    high = np.full(wins.shape, np.nan)
+    status = np.full(wins.shape, unsupported, dtype=object)
+    status[exposures == 0] = "no_exposure"
+    if qualified:
+        present = exposures > 0
+        low_tail = present & (wins > 0)
+        high_tail = present & (wins < exposures)
+        low[present] = 0.0
+        high[present] = 1.0
+        low[low_tail] = betaincinv(
+            wins[low_tail], exposures[low_tail] - wins[low_tail] + 1, _ATTEMPT_ALPHA / 2
+        )
+        high[high_tail] = betaincinv(
+            wins[high_tail] + 1, exposures[high_tail] - wins[high_tail], 1 - _ATTEMPT_ALPHA / 2
+        )
+        status[present] = "exact_binomial"
+    return dict(zip(_ATTEMPT_INTERVAL_COLUMNS, (low, high, status), strict=True))
+
+
+def _matches_marginal_design(
+    design: _MarginalTrialDesign | None,
+    root: int,
+    batches: np.ndarray,
+    strategy_count: int,
+) -> bool:
+    return (
+        design is not None
+        and root == design.root_seed
+        and strategy_count == design.strategy_count
+        and np.array_equal(batches, np.arange(design.batches))
+    )
+
+
+def _batch_precision_status(
+    exposures: np.ndarray, batches: np.ndarray, mcse: np.ndarray
+) -> np.ndarray:
+    return np.select(
+        [exposures == 0, batches < 2, ~np.isfinite(mcse)],
+        ["no_exposure", "insufficient_batches", "degenerate_batches"],
+        default="diagnostic",
+    )
+
+
+def _batch_rate_mcse(wins: np.ndarray, exposures: np.ndarray) -> float:
+    if len(wins) < 2:
+        return np.nan
+    rates = wins / exposures
+    if np.all(rates == rates[0]):
+        return np.nan
+    return float(np.std(rates, ddof=1) / sqrt(len(rates)))
 
 
 @dataclass(frozen=True)
@@ -353,9 +501,24 @@ def _estimate_one_k(
     k: int,
     resolution_delta: float,
     practical_delta: float,
+    *,
+    marginal_design: _MarginalTrialDesign | None = None,
 ) -> pd.DataFrame:
     chance = 1.0 / k
-    alpha = 0.05
+    root = int(frame["root_seed"].iloc[0])
+    qualified = (
+        marginal_design is not None
+        and _matches_marginal_design(
+            marginal_design,
+            root,
+            np.sort(frame["deterministic_batch_id"].unique()),
+            frame["strategy"].nunique(),
+        )
+        and frame["root_seed"].nunique() == 1
+        and len(frame) == marginal_design.batches * marginal_design.strategy_count
+        and not frame.duplicated(["strategy", "deterministic_batch_id"]).any()
+        and bool(frame["raw_player_game_exposures"].eq(marginal_design.shuffles_per_batch).all())
+    )
     rows: list[dict[str, int | float | bool | str | None]] = []
     for strategy, group in frame.groupby("strategy", sort=True):
         positive = group.loc[group["raw_player_game_exposures"] > 0]
@@ -367,26 +530,17 @@ def _estimate_one_k(
         declared_batches = int(group["deterministic_batch_id"].nunique())
         batches = int(positive["deterministic_batch_id"].nunique())
         excluded_zero_exposure_cells = declared_batches - batches
-        if exposures <= 0:
-            raise ValueError(
-                f"strategy {strategy} has no positive exposure cells after explicit "
-                "zero-exposure exclusion"
-            )
-        rate = wins / exposures
-        batch_rates = positive["raw_wins"].to_numpy(dtype=float) / positive[
-            "raw_player_game_exposures"
-        ].to_numpy(dtype=float)
-        if batches >= 2:
-            mcse = float(np.std(batch_rates, ddof=1) / sqrt(batches))
-            critical = float(t.ppf(1.0 - alpha / 2.0, batches - 1))
+        rate = wins / exposures if exposures else np.nan
+        mcse = _batch_rate_mcse(
+            positive["raw_wins"].to_numpy(dtype=float),
+            positive["raw_player_game_exposures"].to_numpy(dtype=float),
+        )
+        if np.isfinite(mcse):
+            critical = float(t.ppf(1.0 - _ATTEMPT_ALPHA / 2.0, batches - 1))
             interval_low = max(0.0, rate - critical * mcse)
             interval_high = min(1.0, rate + critical * mcse)
         else:
-            mcse = None
-            interval_low = None
-            interval_high = None
-        wilson_low, wilson_high = wilson_ci(wins, exposures, alpha=alpha)
-        width = wilson_high - wilson_low
+            interval_low = interval_high = np.nan
         rows.append(
             {
                 "root_seed": int(group["root_seed"].iloc[0]),
@@ -408,20 +562,26 @@ def _estimate_one_k(
                 "win_rate_given_completion": (
                     wins / completed_exposures if completed_exposures else None
                 ),
-                "safety_limit_exposure_rate": safety_exposures / exposures,
+                "safety_limit_exposure_rate": safety_exposures / exposures if exposures else np.nan,
                 "chance_delta": rate - chance,
-                "wilson_interval_low": wilson_low,
-                "wilson_interval_high": wilson_high,
-                "wilson_interval_width": width,
                 "screening_resolution_delta": resolution_delta,
                 "practical_delta_by_k": practical_delta,
-                "wilson_resolution_met": width <= resolution_delta,
                 "batch_mcse": mcse,
                 "batch_interval_low": interval_low,
                 "batch_interval_high": interval_high,
             }
         )
-    return pd.DataFrame(rows)
+    output = pd.DataFrame(rows)
+    return output.assign(
+        **_marginal_win_intervals(
+            output["raw_wins"].to_numpy(), output["raw_exposures"].to_numpy(), qualified=qualified
+        ),
+        batch_precision_status=_batch_precision_status(
+            output["raw_exposures"].to_numpy(),
+            output["raw_batches"].to_numpy(),
+            output["batch_mcse"].to_numpy(),
+        ),
+    )
 
 
 def _estimate_one_k_matrix(
@@ -431,6 +591,7 @@ def _estimate_one_k_matrix(
     practical_delta: float,
     *,
     max_batch_bytes: int,
+    marginal_design: _MarginalTrialDesign | None = None,
 ) -> pd.DataFrame:
     """Estimate one k directly from a memory map without a full pandas copy."""
 
@@ -440,6 +601,13 @@ def _estimate_one_k_matrix(
         strategies = np.asarray(matrix["strategy"][0], dtype=np.int32)
         strategy_count = len(strategies)
         batch_count = matrix.shape[0]
+        root_seed = int(matrix["root_seed"][0, 0])
+        qualified = _matches_marginal_design(
+            marginal_design,
+            root_seed,
+            matrix["deterministic_batch_id"][:, 0],
+            strategy_count,
+        )
         # A chunk can hold wins, four exposure/count inputs, a positive mask,
         # and batch rates while staying below the configured working budget.
         bytes_per_cell = 6 * np.dtype("<i8").itemsize + np.dtype("<f8").itemsize + 1
@@ -472,30 +640,23 @@ def _estimate_one_k_matrix(
                 matrix["raw_player_game_exposures"][:, start:stop], dtype=np.int64
             )
             wins = np.asarray(matrix["raw_wins"][:, start:stop], dtype=np.int64)
+            if qualified and marginal_design is not None:
+                qualified = bool(np.all(exposures == marginal_design.shuffles_per_batch))
             for local in range(stop - start):
                 positive = exposures[:, local] > 0
                 count = int(np.count_nonzero(positive))
                 positive_batches[start + local] = count
-                if count >= 2:
-                    rates = wins[positive, local].astype(np.float64) / exposures[positive, local]
-                    mcse[start + local] = float(np.std(rates, ddof=1) / sqrt(count))
+                mcse[start + local] = _batch_rate_mcse(
+                    wins[positive, local], exposures[positive, local]
+                )
 
         exposures = totals["raw_player_game_exposures"]
         completed = totals["raw_completed_player_game_exposures"]
         safety = totals["raw_safety_limit_player_game_exposures"]
         wins = totals["raw_wins"]
         losses = totals["raw_losses"]
-        if np.any(exposures <= 0):
-            missing = strategies[exposures <= 0].tolist()
-            raise ValueError(f"strategies have no positive exposure support: {missing[:10]}")
-        rates = wins / exposures
+        rates = np.divide(wins, exposures, out=np.full(strategy_count, np.nan), where=exposures > 0)
         chance = 1.0 / k
-        wilson = [
-            wilson_ci(int(w), int(e), alpha=0.05) for w, e in zip(wins, exposures, strict=False)
-        ]
-        wilson_low = np.asarray([value[0] for value in wilson], dtype=np.float64)
-        wilson_high = np.asarray([value[1] for value in wilson], dtype=np.float64)
-        widths = wilson_high - wilson_low
         interval_low = np.full(strategy_count, np.nan, dtype=np.float64)
         interval_high = np.full(strategy_count, np.nan, dtype=np.float64)
         finite = np.isfinite(mcse)
@@ -503,8 +664,6 @@ def _estimate_one_k_matrix(
             critical = t.ppf(0.975, positive_batches[finite] - 1)
             interval_low[finite] = np.maximum(0.0, rates[finite] - critical * mcse[finite])
             interval_high[finite] = np.minimum(1.0, rates[finite] + critical * mcse[finite])
-        roots = np.unique(matrix["root_seed"])
-        root_seed = int(roots[0])
         return pd.DataFrame(
             {
                 "root_seed": root_seed,
@@ -529,17 +688,19 @@ def _estimate_one_k_matrix(
                     out=np.full(strategy_count, np.nan, dtype=np.float64),
                     where=completed > 0,
                 ),
-                "safety_limit_exposure_rate": safety / exposures,
+                "safety_limit_exposure_rate": np.divide(
+                    safety, exposures, out=np.full(strategy_count, np.nan), where=exposures > 0
+                ),
                 "chance_delta": rates - chance,
-                "wilson_interval_low": wilson_low,
-                "wilson_interval_high": wilson_high,
-                "wilson_interval_width": widths,
                 "screening_resolution_delta": resolution_delta,
                 "practical_delta_by_k": practical_delta,
-                "wilson_resolution_met": widths <= resolution_delta,
                 "batch_mcse": mcse,
                 "batch_interval_low": interval_low,
                 "batch_interval_high": interval_high,
+                **_marginal_win_intervals(wins, exposures, qualified=qualified),
+                "batch_precision_status": _batch_precision_status(
+                    exposures, positive_batches, mcse
+                ),
             }
         )
     finally:
@@ -580,7 +741,7 @@ def _across_k_estimates(
     all_strategies = sorted(
         set().union(*(set(frame["strategy"].astype(int).tolist()) for frame in by_k.values()))
     )
-    rows: list[dict[str, int | float | bool | None]] = []
+    rows: list[dict[str, int | float | bool | str | None]] = []
     complete_strategies: list[int] = []
     complete_vectors: list[list[float]] = []
     root_seed = int(next(iter(by_k.values()))["root_seed"].iloc[0])
@@ -622,9 +783,9 @@ def _across_k_estimates(
         for column in count_columns
     }
     for strategy in all_strategies:
-        support = [k for k in required_k if strategy in delta_maps[k]]
+        support = [k for k in required_k if np.isfinite(delta_maps[k].get(strategy, np.nan))]
         complete = support == required_k
-        row: dict[str, int | float | bool | None] = {
+        row: dict[str, int | float | bool | str | None] = {
             "root_seed": root_seed,
             "strategy": strategy,
             "required_k_count": len(required_k),
@@ -637,6 +798,7 @@ def _across_k_estimates(
             "equal_k_mcse": None,
             "equal_k_interval_low": None,
             "equal_k_interval_high": None,
+            "batch_precision_status": "incomplete_k_support",
             "minimum_chance_delta": None,
             "worst_k": None,
             "pareto_member": False,
@@ -663,6 +825,9 @@ def _across_k_estimates(
                     "equal_k_mcse": mcse,
                     "equal_k_interval_low": score - critical * mcse,
                     "equal_k_interval_high": score + critical * mcse,
+                    "batch_precision_status": (
+                        "diagnostic" if np.isfinite(mcse) else "unavailable_component"
+                    ),
                     "minimum_chance_delta": minimum,
                     "worst_k": required_k[worst_index],
                     "maximin_value": minimum,
@@ -1144,7 +1309,10 @@ def _player_count_effect_diagnostics(
 
     complete_strategies = sorted(
         set.intersection(
-            *(set(frame["strategy"].astype(int).tolist()) for frame in estimates.values())
+            *(
+                set(frame.loc[frame["win_rate"].notna(), "strategy"].astype(int))
+                for frame in estimates.values()
+            )
         )
     )
     if not complete_strategies:
@@ -1319,6 +1487,14 @@ def _write_frame(
         cfg,
         path,
         producer="performance",
+        method_contract={
+            "kind": "operation",
+            "procedure": operation,
+            "parameters": {
+                "attempted_win_precision_method": _BY_K_PRECISION_METHOD,
+                **({"ordinary_alpha": _ATTEMPT_ALPHA} if scope is ArtifactScope.BY_K else {}),
+            },
+        },
         scope=scope,
         source_scope=ArtifactScope.BY_K,
         operation=operation,
@@ -1330,7 +1506,9 @@ def _write_frame(
         ),
         support_count_role="raw_player_game_exposures",
         uncertainty_method=uncertainty_method,
-        replication_unit="deterministic_shuffle_batch",
+        replication_unit=(
+            "shuffle" if scope is ArtifactScope.BY_K else "deterministic_shuffle_batch"
+        ),
         conditioning=ATTEMPT_CONDITIONING,
         consistency_columns=frame.columns.tolist(),
         source_artifacts=sources,
@@ -1396,13 +1574,16 @@ def build_canonical_performance(cfg: AppConfig, *, force: bool = False) -> Perfo
 
     estimates: dict[int, pd.DataFrame] = {}
     roots: set[int] = set()
+    designs: dict[int, _MarginalTrialDesign | None] = {}
     for k, matrix_path in zip(required_k, matrix_paths, strict=True):
         guard.check_before_schedule()
+        designs[k] = _marginal_trial_design(cfg, k, cfg.metrics_all_player_batch_path(k))
         estimates[k] = _estimate_one_k_matrix(
             matrix_path,
             k,
             cfg.screening.resolution_delta,
             float(practical_by_k[k]),
+            marginal_design=designs[k],
             max_batch_bytes=int(
                 cfg.resources.stage_batch_bytes.get(
                     "performance", cfg.resources.stage_batch_bytes["analysis"]
@@ -1413,16 +1594,21 @@ def build_canonical_performance(cfg: AppConfig, *, force: bool = False) -> Perfo
     if len(roots) != 1:
         raise ValueError(f"single-root performance inputs disagree on root: {sorted(roots)}")
     for k, path in zip(required_k, by_k_paths, strict=True):
+        precision_sources = [cfg.metrics_all_player_batch_path(k)]
+        if designs[k] is not None:
+            precision_sources.extend(
+                (cfg.simulation_workload_plan_path(k), cfg.strategy_manifest_root_path())
+            )
         _write_frame(
             cfg,
             estimates[k],
             path,
             scope=ArtifactScope.BY_K,
             operation="aggregate_performance_by_strategy",
-            sources=[cfg.metrics_all_player_batch_path(k)],
+            sources=precision_sources,
             player_counts=[k],
             grouping_keys=["root_seed", "k", "strategy"],
-            uncertainty_method="wilson_and_batch_t_interval",
+            uncertainty_method=_BY_K_PRECISION_METHOD,
         )
 
     across, strategies, _ = _across_k_estimates(
@@ -1451,7 +1637,7 @@ def build_canonical_performance(cfg: AppConfig, *, force: bool = False) -> Perfo
         sources=sources,
         player_counts=required_k,
         grouping_keys=["root_seed", "strategy"],
-        uncertainty_method="independent_k_variance_sum",
+        uncertainty_method="cross_k_batch_variance_sum_diagnostic",
         k_aggregation_method="equal_k",
     )
     _write_frame(
@@ -1463,7 +1649,7 @@ def build_canonical_performance(cfg: AppConfig, *, force: bool = False) -> Perfo
         sources=sources,
         player_counts=required_k,
         grouping_keys=["root_seed", "strategy"],
-        uncertainty_method="joint_deterministic_batch_resampling",
+        uncertainty_method="joint_deterministic_batch_resampling_diagnostic",
         k_aggregation_method="equal_k",
     )
     _write_frame(
@@ -1475,7 +1661,7 @@ def build_canonical_performance(cfg: AppConfig, *, force: bool = False) -> Perfo
         sources=sources,
         player_counts=required_k,
         grouping_keys=["root_seed", "strategy", "control_strategy"],
-        uncertainty_method="joint_deterministic_batch_resampling",
+        uncertainty_method="joint_deterministic_batch_resampling_diagnostic",
         k_aggregation_method="equal_k",
     )
     diagnostic_method = "equal_k" if cfg.k_aggregation.method == "equal-k" else "declared_mapping"

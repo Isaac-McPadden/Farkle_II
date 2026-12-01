@@ -122,7 +122,8 @@ def test_canonical_performance_estimators_and_support_contract(tmp_path: Path) -
         assert frame["chance_baseline"].unique().tolist() == pytest.approx([1 / k])
         assert frame["practical_delta_by_k"].unique().tolist() == pytest.approx([0.03])
         assert bool((frame["raw_exposures"] > 0).all())
-        assert bool((frame["wilson_interval_width"] > 0).all())
+        assert frame["attempted_win_interval_status"].eq("model_unverified").all()
+        assert frame[["attempted_win_ci_low", "attempted_win_ci_high"]].isna().all().all()
     k2_strategy1 = by_k[2].set_index("strategy").loc[1]
     assert cast(float, k2_strategy1["win_rate"]) == pytest.approx(0.7)
     assert cast(float, k2_strategy1["chance_delta"]) == pytest.approx(0.2)
@@ -134,6 +135,9 @@ def test_canonical_performance_estimators_and_support_contract(tmp_path: Path) -
     assert cast(float, across.loc[1, "practical_delta_across_k"]) == pytest.approx(0.03)
     expected_mcse = ((0.1**2 + 0.05**2 + 0.005**2) / 9) ** 0.5
     assert cast(float, across.loc[1, "equal_k_mcse"]) == pytest.approx(expected_mcse)
+    assert pd.isna(across.loc[2, "equal_k_mcse"])
+    assert pd.isna(across.loc[2, "equal_k_interval_low"])
+    assert across.loc[2, "batch_precision_status"] == "unavailable_component"
     assert cast(bool, across.loc[1, "pareto_member"])
     assert cast(bool, across.loc[1, "maximin_leader"])
     assert cast(int, across.loc[1, "worst_k"]) == 12

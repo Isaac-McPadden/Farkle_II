@@ -28,7 +28,13 @@ from farkle.analysis.batch_support import (
     RECTANGULAR_SUPPORT_POLICY,
 )
 from farkle.analysis.performance import (
+    _ATTEMPT_INTERVAL_COLUMNS,
+    _ATTEMPT_PRECISION_VERSION,
     _BATCH_MATRIX_DTYPE,
+    _BY_K_PRECISION_METHOD,
+    _batch_precision_status,
+    _links_to,
+    _marginal_win_intervals,
     _validate_matrix_array,
     _write_batch_matrix,
 )
@@ -47,6 +53,7 @@ from farkle.utils.authenticated_contract import (
     CodeIdentity,
     identity_sha256,
     load_authenticated_completion,
+    load_authenticated_sidecar,
 )
 from farkle.utils.parallel import (
     ProcessTreeMemoryGuard,
@@ -240,11 +247,14 @@ def _matrix_cell(
 
 
 def _ratio_mcse(wins: np.ndarray, exposures: np.ndarray) -> float | None:
-    """Cluster-ratio MCSE using deterministic batches as independent units."""
+    """Descriptive cluster-ratio spread across deterministic batches."""
 
     batch_count = len(wins)
     total_exposures = float(exposures.sum())
     if batch_count < 2 or total_exposures <= 0:
+        return None
+    rates = wins / exposures
+    if np.all(rates == rates[0]):
         return None
     rate = float(wins.sum() / total_exposures)
     residuals = wins - rate * exposures
@@ -255,6 +265,8 @@ def _ratio_mcse(wins: np.ndarray, exposures: np.ndarray) -> float | None:
 def _practical_threshold_position(effect: float, practical_delta: float) -> str:
     """Describe an estimate's position relative to the declared practical thresholds."""
 
+    if not np.isfinite(effect):
+        return "no_exposure"
     if effect >= practical_delta:
         return "above_positive_threshold"
     if effect <= -practical_delta:
@@ -268,6 +280,7 @@ def _root_stability_freshness_key(cfg: AppConfig) -> dict[str, object]:
     return {
         **cfg.freshness_key(),
         "root_stability_method_version": ROOT_STABILITY_METHOD_VERSION,
+        "attempted_win_precision_method_version": _ATTEMPT_PRECISION_VERSION,
     }
 
 
@@ -292,12 +305,7 @@ def _estimate_k(
         completed_exposures = int(group["raw_completed_player_game_exposures"].sum())
         safety_exposures = int(group["raw_safety_limit_player_game_exposures"].sum())
         losses = int(group["raw_losses"].sum())
-        if exposures <= 0:
-            raise ValueError(
-                f"strategy {strategy} has no positive exposure cells after explicit "
-                "zero-exposure exclusion"
-            )
-        rate = wins / exposures
+        rate = wins / exposures if exposures else np.nan
         mcse = _ratio_mcse(batch_wins, batch_exposures)
         if mcse is None:
             interval_low = None
@@ -336,18 +344,31 @@ def _estimate_k(
                 "win_rate_given_completion": (
                     wins / completed_exposures if completed_exposures else None
                 ),
-                "safety_limit_exposure_rate": safety_exposures / exposures,
+                "safety_limit_exposure_rate": safety_exposures / exposures if exposures else np.nan,
                 "chance_delta": effect,
-                "batch_mcse": mcse,
+                "batch_mcse": mcse if mcse is not None else np.nan,
                 "batch_mc_precision_interval_low": interval_low,
                 "batch_mc_precision_interval_high": interval_high,
                 "practical_delta": practical_delta,
+                "practical_threshold_basis": "observed_estimate" if exposures else "no_exposure",
                 "practical_threshold_position": _practical_threshold_position(
                     effect, practical_delta
                 ),
             }
         )
-    return pd.DataFrame(rows)
+    output = pd.DataFrame(rows)
+    exposures_array = output["raw_exposures"].to_numpy()
+    return output.assign(
+        **_marginal_win_intervals(
+            output["raw_wins"].to_numpy(),
+            exposures_array,
+            qualified=False,
+            unsupported="combined_roots" if root_seed is None else "model_unverified",
+        ),
+        batch_precision_status=_batch_precision_status(
+            exposures_array, output["raw_batches"].to_numpy(), output["batch_mcse"].to_numpy()
+        ),
+    )
 
 
 def _matrix_batch_count(cell: RootBatchCell) -> int:
@@ -395,6 +416,8 @@ def _estimate_matrix_cells(
     sum_w2 = np.zeros(strategy_count, dtype=np.float64)
     sum_we = np.zeros(strategy_count, dtype=np.float64)
     sum_e2 = np.zeros(strategy_count, dtype=np.float64)
+    min_rates = np.full(strategy_count, np.inf)
+    max_rates = np.full(strategy_count, -np.inf)
     declared_batches = 0
     max_bytes = int(
         cfg.resources.stage_batch_bytes.get(
@@ -415,7 +438,7 @@ def _estimate_matrix_cells(
             if start < 0 or stop <= start:
                 raise ValueError("root stability matrix slice is empty or invalid")
             declared_batches += stop - start
-            bytes_per_cell = 7 * np.dtype("<i8").itemsize + 1
+            bytes_per_cell = 9 * np.dtype("<i8").itemsize + 1
             chunk = max(
                 1,
                 min(
@@ -439,6 +462,16 @@ def _estimate_matrix_cells(
                 )
                 positive = batch_exposures > 0
                 positive_batches[column_start:column_stop] += positive.sum(axis=0, dtype=np.int64)
+                rates = np.divide(
+                    batch_wins,
+                    batch_exposures,
+                    out=np.full(batch_wins.shape, np.inf),
+                    where=positive,
+                )
+                columns = slice(column_start, column_stop)
+                min_rates[columns] = np.minimum(min_rates[columns], rates.min(axis=0))
+                rates[~positive] = -np.inf
+                max_rates[columns] = np.maximum(max_rates[columns], rates.max(axis=0))
                 batch_wins = np.where(positive, batch_wins, 0.0)
                 batch_exposures = np.where(positive, batch_exposures, 0.0)
                 sum_w2[column_start:column_stop] += np.sum(batch_wins * batch_wins, axis=0)
@@ -454,11 +487,9 @@ def _estimate_matrix_cells(
     completed = totals["raw_completed_player_game_exposures"]
     safety = totals["raw_safety_limit_player_game_exposures"]
     losses = totals["raw_losses"]
-    if np.any(exposures <= 0):
-        raise ValueError("root stability scope contains a strategy without positive exposure")
-    rates = wins / exposures
+    rates = np.divide(wins, exposures, out=np.full(strategy_count, np.nan), where=exposures > 0)
     mcse = np.full(strategy_count, np.nan, dtype=np.float64)
-    eligible = positive_batches >= 2
+    eligible = (positive_batches >= 2) & (max_rates > min_rates)
     if np.any(eligible):
         residual_squares = (
             sum_w2[eligible]
@@ -468,6 +499,8 @@ def _estimate_matrix_cells(
         variance = positive_batches[eligible] / (positive_batches[eligible] - 1.0)
         variance *= np.maximum(residual_squares, 0.0)
         mcse[eligible] = np.sqrt(variance) / exposures[eligible]
+    mcse[mcse <= 0.0] = np.nan
+    eligible = np.isfinite(mcse)
     interval_low = np.full(strategy_count, np.nan, dtype=np.float64)
     interval_high = np.full(strategy_count, np.nan, dtype=np.float64)
     if np.any(eligible):
@@ -500,12 +533,24 @@ def _estimate_matrix_cells(
                 out=np.full(strategy_count, np.nan, dtype=np.float64),
                 where=completed > 0,
             ),
-            "safety_limit_exposure_rate": safety / exposures,
+            "safety_limit_exposure_rate": np.divide(
+                safety, exposures, out=np.full(strategy_count, np.nan), where=exposures > 0
+            ),
             "chance_delta": effects,
             "batch_mcse": mcse,
             "batch_mc_precision_interval_low": interval_low,
             "batch_mc_precision_interval_high": interval_high,
+            **_marginal_win_intervals(
+                wins,
+                exposures,
+                qualified=False,
+                unsupported="combined_roots" if root_seed is None else "model_unverified",
+            ),
+            "batch_precision_status": _batch_precision_status(exposures, positive_batches, mcse),
             "practical_delta": practical_delta,
+            "practical_threshold_basis": np.where(
+                exposures > 0, "observed_estimate", "no_exposure"
+            ),
             "practical_threshold_position": [
                 _practical_threshold_position(float(effect), practical_delta) for effect in effects
             ],
@@ -537,11 +582,13 @@ def _estimate_across_k(
     root_seed: int | None,
     practical_delta: float,
 ) -> pd.DataFrame:
-    """Calculate a complete-support declared-k score and independent-k MCSE."""
+    """Calculate a complete-support declared-k score and batch diagnostic."""
 
     support_sets = [set(frame["strategy"].astype(int)) for frame in estimates.values()]
     if not support_sets or any(support != support_sets[0] for support in support_sets[1:]):
         raise ValueError("root combination requires identical complete strategy support across k")
+    if any(frame["raw_exposures"].le(0).any() for frame in estimates.values()):
+        raise ValueError("root combination requires positive exposure in every strategy/k cell")
     strategies = sorted(support_sets[0])
     delta_maps = {
         k: frame.set_index("strategy")["chance_delta"].astype(float).to_dict()
@@ -594,9 +641,13 @@ def _estimate_across_k(
                 "across_k_mcse": mcse,
                 "across_k_mc_precision_interval_low": score - critical * mcse,
                 "across_k_mc_precision_interval_high": score + critical * mcse,
+                "batch_precision_status": (
+                    "diagnostic" if np.isfinite(mcse) else "unavailable_component"
+                ),
                 "minimum_chance_delta": float(values[worst_position]),
                 "worst_k": required_k[worst_position],
                 "practical_delta": practical_delta,
+                "practical_threshold_basis": "observed_estimate",
                 "practical_threshold_position": _practical_threshold_position(
                     score, practical_delta
                 ),
@@ -1089,15 +1140,11 @@ def _safe_standardized(
     raw_difference: float,
     expected_mcse: float | None,
 ) -> float | None:
-    """Return a stable standardized discrepancy for zero-noise edge cases."""
+    """Standardize only with an available positive batch diagnostic."""
 
-    if expected_mcse is None or not np.isfinite(expected_mcse):
+    if expected_mcse is None or not np.isfinite(expected_mcse) or expected_mcse <= 0.0:
         return None
-    if expected_mcse > 0.0:
-        return raw_difference / expected_mcse
-    if raw_difference == 0.0:
-        return 0.0
-    return float(np.copysign(np.inf, raw_difference))
+    return raw_difference / expected_mcse
 
 
 def _at_float(frame: pd.DataFrame, strategy: Hashable, column: str) -> float:
@@ -1150,10 +1197,7 @@ def _discrepancies(
             raise ValueError(f"root discrepancy support differs for k={k}")
         for strategy in sorted(a.index.astype(int)):
             raw = _at_float(a, strategy, "chance_delta") - _at_float(b, strategy, "chance_delta")
-            expected = sqrt(
-                _at_float(a, strategy, "batch_mcse") ** 2
-                + _at_float(b, strategy, "batch_mcse") ** 2
-            )
+            expected = _combined_optional_mcse(a, b, strategy, "batch_mcse")
             rows.append(
                 {
                     "estimand_scope": "by_k",
@@ -1192,10 +1236,7 @@ def _discrepancies(
         raise ValueError("across-k root discrepancy support differs")
     for strategy in sorted(a.index.astype(int)):
         raw = _at_float(a, strategy, "across_k_score") - _at_float(b, strategy, "across_k_score")
-        expected = sqrt(
-            _at_float(a, strategy, "across_k_mcse") ** 2
-            + _at_float(b, strategy, "across_k_mcse") ** 2
-        )
+        expected = _combined_optional_mcse(a, b, strategy, "across_k_mcse")
         rows.append(
             {
                 "estimand_scope": "across_k",
@@ -1358,7 +1399,6 @@ def _joint_discrepancy_bootstrap(
     reference_upper_tail_fraction = cfg.robustness.joint_discrepancy_alpha
     weights = _k_weights(cfg, required_k)
     strategies = np.sort(discrepancies["strategy"].astype(int).unique())
-    root_a, root_b = roots
     by_k_rows = {
         k: discrepancies.loc[discrepancies["k"].eq(k)].sort_values("strategy") for k in required_k
     }
@@ -1422,20 +1462,56 @@ def _joint_discrepancy_bootstrap(
     if expected != replicates:
         raise RuntimeError("joint discrepancy reduction ended before every replicate")
 
-    reference_quantile = float(
-        np.quantile(maxima, 1.0 - reference_upper_tail_fraction, method="higher")
-    )
+    return _joint_reference_tables(discrepancies, maxima, roots, reference_upper_tail_fraction)
+
+
+def _joint_reference_tables(
+    discrepancies: pd.DataFrame,
+    maxima: np.ndarray,
+    roots: tuple[int, int],
+    reference_upper_tail_fraction: float,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Describe the joint reference only where both spread and reference vary."""
+
+    replicates = len(maxima)
+    root_a, root_b = roots
     enriched = discrepancies.copy()
-    enriched["joint_max_abs_standardized_reference_quantile"] = reference_quantile
-    enriched["exceeds_joint_reference_quantile"] = (
-        enriched["standardized_discrepancy"].abs() > reference_quantile
+    observed = enriched["standardized_discrepancy"].to_numpy(dtype=float)
+    standardized = np.isfinite(observed)
+    reference_varies = replicates > 1 and bool(
+        np.isfinite(maxima).all() and np.any(maxima != maxima[0])
+    )
+    available = standardized & reference_varies
+    unavailable = (
+        "degenerate_joint_reference" if standardized.any() else "unavailable_standardization"
+    )
+    reference_quantile = (
+        float(np.quantile(maxima, 1.0 - reference_upper_tail_fraction, method="higher"))
+        if available.any()
+        else np.nan
+    )
+    enriched["joint_max_abs_standardized_reference_quantile"] = np.where(
+        available, reference_quantile, np.nan
+    )
+    enriched["exceeds_joint_reference_quantile"] = pd.array(
+        [
+            bool(abs(value) > reference_quantile) if valid else None
+            for value, valid in zip(observed, available, strict=True)
+        ],
+        dtype="boolean",
     )
     enriched["joint_bootstrap_exceedance_frequency"] = [
-        (1.0 + float(np.count_nonzero(maxima >= abs(value)))) / (replicates + 1.0)
-        for value in enriched["standardized_discrepancy"].astype(float)
+        (
+            (1.0 + float(np.count_nonzero(maxima >= abs(value)))) / (replicates + 1.0)
+            if valid
+            else np.nan
+        )
+        for value, valid in zip(observed, available, strict=True)
     ]
-    finite_observed = enriched["standardized_discrepancy"].replace([np.inf, -np.inf], np.nan)
-    observed_max = float(finite_observed.abs().max()) if finite_observed.notna().any() else np.inf
+    enriched["joint_reference_status"] = np.where(
+        standardized, np.where(available, "diagnostic", unavailable), "unavailable_standardization"
+    )
+    observed_max = float(np.max(np.abs(observed[standardized]))) if standardized.any() else np.nan
     summary = pd.DataFrame(
         [
             {
@@ -1446,11 +1522,16 @@ def _joint_discrepancy_bootstrap(
                 "maximum_absolute_standardized_discrepancy": observed_max,
                 "joint_max_abs_standardized_reference_quantile": reference_quantile,
                 "observed_max_exceeds_joint_reference_quantile": (
-                    observed_max > reference_quantile
+                    observed_max > reference_quantile if available.any() else None
                 ),
-                "estimands_exceeding_joint_reference_quantile": int(
-                    enriched["exceeds_joint_reference_quantile"].sum()
+                "estimands_exceeding_joint_reference_quantile": (
+                    int(enriched["exceeds_joint_reference_quantile"].sum())
+                    if available.any()
+                    else None
                 ),
+                "estimands_with_standardization": int(standardized.sum()),
+                "estimands_without_standardization": int((~standardized).sum()),
+                "joint_reference_status": ("diagnostic" if available.any() else unavailable),
                 "interpretation": "reproducibility_diagnostic_not_root_random_effect",
             }
         ]
@@ -1519,6 +1600,7 @@ def _matched_count_convergence(
             partial_across[root_b_scope].set_index("strategy")["across_k_score"].astype(float)
         )
         combined_mcse = partial_across["combined_roots"]["across_k_mcse"].astype(float)
+        finite_mcse = combined_mcse[np.isfinite(combined_mcse)]
         rows.append(
             {
                 "cumulative_fraction": fraction,
@@ -1535,9 +1617,12 @@ def _matched_count_convergence(
                 "shortlist_symmetric_difference_from_final": len(
                     partial_shortlist ^ final_shortlist
                 ),
-                "median_combined_interval_half_width": float(
-                    np.median(float(norm.ppf(0.975)) * combined_mcse)
+                "median_combined_interval_half_width": (
+                    float(np.median(float(norm.ppf(0.975)) * finite_mcse))
+                    if len(finite_mcse)
+                    else None
                 ),
+                "strategies_with_batch_precision_diagnostic": len(finite_mcse),
                 "maximum_root_raw_discrepancy": float((root_a_scores - root_b_scores).abs().max()),
                 "interpretation": "matched_count_convergence_not_additional_roots",
             }
@@ -1695,7 +1780,8 @@ def _write_frame(
             "parameters": {
                 "method_version": ROOT_STABILITY_METHOD_VERSION,
                 "design_interpretation": "fixed_design_descriptive_reproducibility",
-                "interval_role": "monte_carlo_precision",
+                "attempted_win_precision_method_version": _ATTEMPT_PRECISION_VERSION,
+                "interval_role": "pointwise_marginal_or_descriptive_batch",
                 "root_population_inference": "none",
                 "multiple_testing_inference": "none",
             },
@@ -1770,6 +1856,52 @@ def _completed_stability_current(
         return False
 
 
+def _root_precision_source(cfg: AppConfig, cell: RootBatchCell) -> Path | None:
+    """Resolve the single-root publication through its owning configuration."""
+
+    root_cfg = next(
+        (
+            parent
+            for parent in getattr(cfg, "_source_root_configs", ())
+            if parent.sim.seed == cell.root_seed
+            and parent.metrics_all_player_batch_path(cell.k).resolve() == cell.path.resolve()
+        ),
+        None,
+    )
+    if root_cfg is None:
+        return None
+    path = root_cfg.performance_by_k_path(cell.k)
+    if not path.is_file() or not sidecar_path(path).is_file():
+        return None
+    metadata = load_authenticated_sidecar(path)
+    if (
+        metadata.method_contract.procedure != "aggregate_performance_by_strategy"
+        or metadata.method_contract.uncertainty_method != _BY_K_PRECISION_METHOD
+        or not _links_to(metadata, cell.path, load_authenticated_sidecar(cell.path))
+    ):
+        return None
+    validate_artifact_sidecar(path)
+    return path
+
+
+def _attach_root_precision(table: pd.DataFrame, root: int, k: int, path: Path) -> None:
+    """Carry marginal bounds only onto the original full, single-root counts."""
+
+    keys = ["root_seed", "k", "strategy"]
+    counts = ["raw_wins", "raw_attempted_exposures"]
+    published = pq.read_table(path, columns=[*keys, *counts, *_ATTEMPT_INTERVAL_COLUMNS])
+    bounds = published.to_pandas().set_index(keys, verify_integrity=True)
+    mask = table["root_seed"].eq(root) & table["k"].eq(k)
+    original = table.loc[mask, [*keys, *counts]].set_index(keys)
+    bounds = bounds.reindex(original.index)
+    if len(published) != len(original) or not np.array_equal(bounds[counts], original[counts]):
+        raise ValueError(
+            f"single-root marginal precision counts disagree with batch estimates: {path}"
+        )
+    for column in _ATTEMPT_INTERVAL_COLUMNS:
+        table.loc[mask, column] = bounds[column].to_numpy()
+
+
 def build_two_root_stability(
     cfg: AppConfig,
     cells: list[RootBatchCell],
@@ -1814,14 +1946,22 @@ def build_two_root_stability(
         for k in required_k
     }
     sources = [path for k in required_k for path in sources_by_k[k]]
+    precision_sources = {
+        (root, k): source
+        for (root, k), cell in matrix_cells.items()
+        if (source := _root_precision_source(cfg, cell)) is not None
+    }
+    inputs = [*sources, *precision_sources.values()]
     artifacts = _artifact_paths(cfg, required_k)
     done = stage_done_path(cfg.stage_dir("root_stability"), "root_stability")
     if not force and _completed_stability_current(
-        cfg, done, sources, artifacts, matrix_cells, root_pair
+        cfg, done, inputs, artifacts, matrix_cells, root_pair
     ):
         return artifacts
 
     by_k_tables, across_by_scope = _scope_estimates(cfg, matrix_cells, root_pair, required_k)
+    for (root, k), source in precision_sources.items():
+        _attach_root_precision(by_k_tables[k], root, k, source)
     discrepancies = _discrepancies(cfg, root_pair, by_k_tables, across_by_scope)
     discrepancies, joint_summary = _joint_discrepancy_bootstrap(
         cfg,
@@ -1867,10 +2007,13 @@ def build_two_root_stability(
             by_k_tables[k],
             path,
             operation="within_k_exposure_combination",
-            sources=sources_by_k[k],
+            sources=[
+                *sources_by_k[k],
+                *(source for (_, cell_k), source in precision_sources.items() if cell_k == k),
+            ],
             player_counts=[k],
             grouping_keys=["estimate_scope", "root_seed", "k", "strategy"],
-            uncertainty_method="descriptive_fixed_design_batch_ratio_mc_precision",
+            uncertainty_method="qualified_single_root_exact_binomial_and_batch_ratio_diagnostic",
         )
     _write_frame(
         cfg,
@@ -1880,7 +2023,7 @@ def build_two_root_stability(
         sources=sources,
         player_counts=required_k,
         grouping_keys=["estimate_scope", "root_seed", "strategy"],
-        uncertainty_method="descriptive_fixed_design_independent_k_mc_precision",
+        uncertainty_method="cross_k_batch_variance_sum_diagnostic",
         k_aggregation_method=aggregation_method,
     )
     _write_frame(
@@ -1966,7 +2109,7 @@ def build_two_root_stability(
     guard.check_before_schedule(force=True)
     write_stage_done(
         done,
-        inputs=sources,
+        inputs=inputs,
         outputs=list(artifacts.all_paths),
         cfg=cfg,
         stage="root_stability",

@@ -28,12 +28,24 @@ hand-checkable oracles.
   turn-weighted return; completed games still require positive denominators.
 - `analysis/performance.py`: compact memory-mapped root/k count matrices feed
   primary per-attempt win rates relative to `1/k`, a
-  labeled completed-only diagnostic, per-attempt Wilson checks and batch MCSE
+  labeled completed-only diagnostic, pointwise marginal exact win-rate bounds
+  when the shuffle design qualifies, batch spread diagnostics
   `s_batch/sqrt(B)`, complete-support equal-k performance, declared
   alternatives, controls, Pareto, maximin, and joint batch-vector resampling.
   Bootstrap RNG is owned by root/k/replicate coordinates; fixed replicate-ID
   ranges run in parallel, publish atomic result shards, resume by authenticated
   range, and reduce in global replicate order before final publication.
+- Marginal bounds use the 95% equal-tailed Clopper–Pearson interval for a single
+  fixed strategy/root/k with one attempted exposure per shuffle. An
+  authenticated built-in roster, workload and row lineage must establish
+  complete unit-multiplicity support and a fixed game profile. Coordinate-owned
+  randomization gives identically distributed seats, opponents and game
+  randomness across shuffles under the independent-stream model. Safety stops
+  are observed losses. Summaries that combine roots, player counts, seats or strategies
+  carry no marginal binomial bounds. Zero wins, absent exposure
+  and unverified interval support are distinct. The worst-case Wilson width
+  remains the workload planning criterion. See the
+  [C2 protocol and results](remediation/phase6c_c2_calibration.md).
 - Player-count diagnostics include finite chance-relative log odds, pairwise k
   contrasts, within-k spread, and cross-k Spearman/Kendall agreement. Boundary
   logits are unavailable.
@@ -125,11 +137,12 @@ finite-grid associations, not causal effects.
   movement, bootstrap top-N inclusion by root, convergence, and half drift.
 - Interpretation is fixed-design reproducibility across two RNG domains. No
   root-population interval, heterogeneity model, significance/rejection
-  classification, or multiple-testing inference is permitted. MCSE and
-  intervals describe Monte Carlo precision; practical threshold positions and
-  joint-bootstrap reference exceedances remain descriptive. Half-drift retains
-  raw differences but leaves MCSE and standardized drift unavailable when a
-  half contains only one deterministic batch.
+  classification, or multiple-testing inference is permitted. Batch precision
+  fields and cross-k variance sums are diagnostics with no nominal coverage.
+  Across-k precision, standardized discrepancies, half-drift precision and
+  joint-reference comparisons require available positive batch spread from
+  their contributing cells. Practical threshold positions describe the
+  observed estimate. Raw differences and eligibility counts remain available.
 
 ## H2H
 

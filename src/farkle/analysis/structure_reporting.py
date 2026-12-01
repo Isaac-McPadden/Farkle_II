@@ -457,6 +457,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- Controls: `{family['controls']}`",
         f"- H2H role: `{h2h['role']}`",
         "- Tournament performance is unconditional; H2H is conditioned on frozen finalist selection.",
+        "- Qualified single-strategy, single-root, single-k attempted win rates have pointwise exact binomial bounds in the per-k performance artifacts. Combined rates and batch comparisons are descriptive.",
         (
             "- Tournament safety-limit games: "
             f"`{report.get('safety_limits', {}).get('games_safety_limit', 'unavailable')}` of "

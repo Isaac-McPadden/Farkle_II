@@ -268,6 +268,8 @@ def test_two_root_combination_and_stability_contract(tmp_path: Path) -> None:
     # statistically_* label. It remains Monte Carlo precision only.
     assert strategy["batch_mc_precision_interval_low"] > strategy["chance_baseline"]
     assert strategy["practical_threshold_position"] == "above_positive_threshold"
+    assert strategy["practical_threshold_basis"] == "observed_estimate"
+    assert strategy["attempted_win_interval_status"] == "combined_roots"
 
     forbidden = {
         "tau_squared",
@@ -310,7 +312,8 @@ def test_two_root_combination_and_stability_contract(tmp_path: Path) -> None:
                     "parameters": {
                         "method_version": 3,
                         "design_interpretation": ("fixed_design_descriptive_reproducibility"),
-                        "interval_role": "monte_carlo_precision",
+                        "attempted_win_precision_method_version": 1,
+                        "interval_role": "pointwise_marginal_or_descriptive_batch",
                         "root_population_inference": "none",
                         "multiple_testing_inference": "none",
                     },
