@@ -35,6 +35,17 @@ hand-checkable oracles.
   Bootstrap RNG is owned by root/k/replicate coordinates; fixed replicate-ID
   ranges run in parallel, publish atomic result shards, resume by authenticated
   range, and reduce in global replicate order before final publication.
+- Tournament score order compares exact count ratios over complete support.
+  The weighted chance reference is common to all strategies in a comparison.
+  Equal weights and equal exposures across every k permit integer total wins.
+  Other designs compare coefficients from exact exposure and weight ratios
+  or use arbitrary-precision fractions. Declared weights use the decimal
+  values of the configured weights. Per-k, across-k and bootstrap ordering
+  break exact ties by ascending numeric strategy ID.
+  `score_order_position` drives display and fixed-size selection.
+  `score_tied_rank` preserves shared score ranks for correlations and
+  pairwise preferences. Report leader groups, Pareto membership and
+  maximin use exact comparisons.
 - Marginal bounds use the 95% equal-tailed Clopper–Pearson interval for a single
   fixed strategy/root/k with one attempted exposure per shuffle. An
   authenticated built-in roster, workload and row lineage must establish
@@ -146,8 +157,11 @@ finite-grid associations, not causal effects.
 
 ## H2H
 
-- `analysis/candidate_family.py`: top 75 from canonical performance and
-  TrueSkill, plus protected controls/diagnostics; simultaneous balanced-tail
+- `analysis/candidate_family.py`: top 75 from canonical performance positions
+  and the published TrueSkill contribution ranks, plus protected
+  controls/diagnostics. Positions resolve ties at a fixed-size cutoff.
+  Shared performance ranks stay available for agreement statistics.
+  Simultaneous balanced-tail
   contraction; complete provenance and family hash.
 - `analysis/h2h_schedule.py`: Bonferroni planning threshold, exhaustive exact
   first-crossing allocation for the implemented two-proportion score rejection

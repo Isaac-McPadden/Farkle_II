@@ -19,6 +19,7 @@ from farkle.config import AppConfig, ArtifactScope, IOConfig, ProfileConfig, Sim
 from farkle.utils.artifact_contract import make_artifact_sidecar, validate_artifact_sidecar
 from farkle.utils.artifacts import write_json_artifact_atomic, write_parquet_artifact_atomic
 from farkle.utils.authenticated_contract import load_authenticated_sidecar
+from farkle.utils.scientific_runtime import numerical_observation
 from farkle.utils.stage_completion import stage_done_path
 
 
@@ -45,6 +46,7 @@ def _write_frame(
     player_counts: list[int] | None = None,
     k_aggregation_method: str = "none",
     conditioning: str = "unconditional",
+    sources: tuple[Path, ...] = (),
 ) -> None:
     counts = player_counts or [2]
     sidecar = make_artifact_sidecar(
@@ -57,6 +59,7 @@ def _write_frame(
         conditioning=conditioning,
         k_aggregation_method=k_aggregation_method,
         consistency_columns=frame.columns.tolist(),
+        source_artifacts=list(sources),
         player_counts=counts,
         required_player_counts=counts,
         missing_cell_policy="fail",
@@ -74,6 +77,8 @@ def _write_json(
     path: Path,
     payload: dict[str, Any],
     operation: str,
+    *,
+    sources: tuple[Path, ...] = (),
 ) -> None:
     sidecar = make_artifact_sidecar(
         cfg,
@@ -83,6 +88,7 @@ def _write_json(
         source_scope=ArtifactScope.H2H_2P,
         operation=operation,
         consistency_columns=list(payload),
+        source_artifacts=list(sources),
         player_counts=[2],
         required_player_counts=[2],
         missing_cell_policy="fail",
@@ -149,11 +155,13 @@ def test_pair_report_resolves_evidence_from_owned_root_contexts(tmp_path):
     ]
 
 
+@numerical_observation()
 def _publish_inputs(cfg: AppConfig) -> None:
     _publish_rng_inputs(cfg)
     from tests.helpers.task7_fixture import publish_task7_reporting_fixture
+    from tests.helpers.task8_fixture import publish_task8_reporting_fixture
 
-    publish_task7_reporting_fixture(cfg)
+    publish_task7_reporting_fixture(cfg, include_authorization=False)
     family_hash = "f" * 64
     family = {
         "family_hash": family_hash,
@@ -167,22 +175,6 @@ def _publish_inputs(cfg: AppConfig) -> None:
         "projected_workload": {"unordered_pair_count": 1},
     }
     _write_json(cfg, cfg.h2h_candidate_family_manifest_path(), family, "candidate_family_freeze")
-    _write_json(
-        cfg,
-        cfg.h2h_power_plan_path(),
-        {
-            "family_hash": family_hash,
-            "candidate_count": 2,
-            "unordered_pair_count": 1,
-            "n_completed_required_per_root_order_block": 50,
-            "total_completed_required": 100,
-            "family_alpha": cfg.head2head.family_alpha,
-            "target_power": cfg.head2head.target_power,
-            "target_effect": cfg.head2head.practical_delta,
-            "worst_scenario_achieved_power": 0.8,
-        },
-        "score_test_power_plan",
-    )
     membership = pd.DataFrame(
         {
             "strategy": ["1", "2"],
@@ -368,6 +360,8 @@ def _publish_inputs(cfg: AppConfig) -> None:
             "strategy": ["1", "2"],
             "complete_support": [True, True],
             "equal_k_score": [0.1, 0.0],
+            "score_order_position": [1, 2],
+            "score_tied_rank": [1, 2],
             "raw_attempted_exposures": [10, 10],
             "raw_completed_exposures": [10, 10],
             "raw_safety_limit_exposures": [0, 0],
@@ -403,6 +397,7 @@ def _publish_inputs(cfg: AppConfig) -> None:
             "root_seed": [11, 11],
             "strategy": ["1", "2"],
             "chance_delta": [0.1, 0.0],
+            "raw_wins": [6, 5],
             "raw_attempted_exposures": [10, 10],
             "raw_completed_exposures": [10, 10],
             "raw_safety_limit_exposures": [0, 0],
@@ -415,6 +410,35 @@ def _publish_inputs(cfg: AppConfig) -> None:
         scope=ArtifactScope.BY_K,
         operation="aggregate_performance_by_strategy",
     )
+
+    # Close the synthetic plan before publishing its guide authorization witness.
+    family_paths = (cfg.h2h_candidate_family_path(), cfg.h2h_candidate_family_manifest_path())
+    _write_json(
+        cfg,
+        cfg.h2h_power_plan_path(),
+        {
+            "family_hash": family_hash,
+            "candidate_count": 2,
+            "unordered_pair_count": 1,
+            "n_completed_required_per_root_order_block": 50,
+            "total_completed_required": 100,
+            "family_alpha": cfg.head2head.family_alpha,
+            "target_power": cfg.head2head.target_power,
+            "target_effect": cfg.head2head.practical_delta,
+            "worst_scenario_achieved_power": 0.8,
+        },
+        "score_test_power_plan",
+        sources=family_paths,
+    )
+    _write_frame(
+        cfg,
+        cfg.h2h_block_manifest_path(),
+        pd.DataFrame({"family_hash": [family_hash], "pair_id": [0]}),
+        scope=ArtifactScope.H2H_2P,
+        operation="construct_pair_root_order_blocks",
+        sources=family_paths,
+    )
+    publish_task8_reporting_fixture(cfg)
 
 
 def test_behavior_report_labels_all_hot_dice_counts(tmp_path, monkeypatch):

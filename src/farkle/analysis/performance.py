@@ -5,7 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
-from math import sqrt
+from fractions import Fraction
+from math import lcm, sqrt
 from pathlib import Path
 from typing import Any, Final, cast
 
@@ -79,6 +80,10 @@ _BATCH_MATRIX_DTYPE: Final[np.dtype[Any]] = np.dtype(
 _BOOTSTRAP_RANGE_SIZE: Final[int] = 50
 _PERFORMANCE_METHOD_VERSION: Final[int] = 2
 _ATTEMPT_PRECISION_VERSION: Final[int] = 1
+_RANK_METHOD: Final = "exact_attempted_win_ratio_numeric_id_v1"
+_JOINT_BATCH_DIAGNOSTIC: Final = "joint_deterministic_batch_resampling_diagnostic"
+_RANK_COLUMNS: Final = ("score_order_position", "score_tied_rank")
+_BOOTSTRAP_RESULT_DTYPE: Final = np.dtype([("score", "<f8"), ("position", "<i4")])
 _BY_K_PRECISION_METHOD: Final = (
     f"pointwise_exact_binomial_and_batch_diagnostic_v{_ATTEMPT_PRECISION_VERSION}"
 )
@@ -572,7 +577,7 @@ def _estimate_one_k(
             }
         )
     output = pd.DataFrame(rows)
-    return output.assign(
+    output = output.assign(
         **_marginal_win_intervals(
             output["raw_wins"].to_numpy(), output["raw_exposures"].to_numpy(), qualified=qualified
         ),
@@ -582,6 +587,7 @@ def _estimate_one_k(
             output["batch_mcse"].to_numpy(),
         ),
     )
+    return _with_by_k_ranks(output)
 
 
 def _estimate_one_k_matrix(
@@ -664,7 +670,7 @@ def _estimate_one_k_matrix(
             critical = t.ppf(0.975, positive_batches[finite] - 1)
             interval_low[finite] = np.maximum(0.0, rates[finite] - critical * mcse[finite])
             interval_high[finite] = np.minimum(1.0, rates[finite] + critical * mcse[finite])
-        return pd.DataFrame(
+        frame = pd.DataFrame(
             {
                 "root_seed": root_seed,
                 "k": k,
@@ -703,8 +709,92 @@ def _estimate_one_k_matrix(
                 ),
             }
         )
+        return _with_by_k_ranks(frame)
     finally:
         del matrix
+
+
+def _equal_weights(count: int) -> tuple[Fraction, ...]:
+    return (Fraction(1, count),) * count
+
+
+def _exact_weighted_keys(
+    wins: np.ndarray, exposures: np.ndarray, weights: tuple[Fraction, ...]
+) -> np.ndarray:
+    """Order complete-support strategies by weighted win rates.
+
+    The weighted 1/k reference is common to this population. A common
+    exposure within each k permits a shared integer denominator. Only when
+    the resulting coefficients are equal does the key reduce to total wins.
+    """
+
+    if wins.shape != exposures.shape or wins.shape[0] != len(weights) or np.any(exposures <= 0):
+        raise ValueError("exact win-rate order requires positive, aligned support")
+    if np.all(exposures == exposures[:, :1]):
+        coefficients = tuple(
+            weight / int(n) for weight, n in zip(weights, exposures[:, 0], strict=True)
+        )
+        denominator = lcm(*(coefficient.denominator for coefficient in coefficients))
+        factors = tuple(int(coefficient * denominator) for coefficient in coefficients)
+        maximum = sum(
+            abs(factor) * int(row.max()) for factor, row in zip(factors, wins, strict=True)
+        )
+        if max(map(abs, factors)) <= np.iinfo(np.int64).max and maximum <= np.iinfo(np.int64).max:
+            if len(set(weights)) == 1 and np.all(exposures[:, 0] == exposures[0, 0]):
+                return wins.sum(axis=0, dtype=np.int64)
+            return np.asarray(factors, dtype=np.int64) @ wins
+
+    return np.asarray(
+        [
+            sum(
+                (
+                    weight * Fraction(int(w), int(n))
+                    for weight, w, n in zip(weights, strategy_wins, strategy_exposures, strict=True)
+                ),
+                Fraction(),
+            )
+            for strategy_wins, strategy_exposures in zip(wins.T, exposures.T, strict=True)
+        ],
+        dtype=object,
+    )
+
+
+def _exact_order(strategies: np.ndarray, keys: np.ndarray) -> np.ndarray:
+    return np.lexsort((strategies, -keys))
+
+
+def _with_score_ranks(
+    frame: pd.DataFrame, strategies: np.ndarray, keys: np.ndarray
+) -> pd.DataFrame:
+    """Publish ordinal positions for selection and shared ranks for equal scores."""
+
+    order = _exact_order(strategies, keys)
+    ordered_keys = keys[order]
+    positions = np.arange(1, len(order) + 1)
+    starts = np.ones(len(order), dtype=bool)
+    starts[1:] = ordered_keys[1:] != ordered_keys[:-1]
+    ties = np.maximum.accumulate(np.where(starts, positions, 0))
+    for column, values in zip(_RANK_COLUMNS, (positions, ties), strict=True):
+        ranks = pd.Series(values, index=strategies[order], dtype="Int64")
+        frame[column] = frame["strategy"].map(ranks).astype("Int64")
+    return frame
+
+
+def _with_by_k_ranks(frame: pd.DataFrame) -> pd.DataFrame:
+    present = frame.loc[frame["raw_exposures"].gt(0)]
+    return _with_score_ranks(
+        frame,
+        present["strategy"].to_numpy(dtype=np.int64),
+        (
+            _exact_weighted_keys(
+                present["raw_wins"].to_numpy(dtype=np.int64)[None, :],
+                present["raw_exposures"].to_numpy(dtype=np.int64)[None, :],
+                (Fraction(1),),
+            )
+            if len(present)
+            else np.empty(0, dtype=np.int64)
+        ),
+    )
 
 
 def _pareto_membership(values: np.ndarray, strategies: np.ndarray) -> np.ndarray:
@@ -743,7 +833,7 @@ def _across_k_estimates(
     )
     rows: list[dict[str, int | float | bool | str | None]] = []
     complete_strategies: list[int] = []
-    complete_vectors: list[list[float]] = []
+    complete_vectors: list[list[Fraction]] = []
     root_seed = int(next(iter(by_k.values()))["root_seed"].iloc[0])
     delta_maps = {
         k: dict(
@@ -813,8 +903,18 @@ def _across_k_estimates(
             score = float(deltas.mean())
             mcse = float(sqrt(np.sum(variances) / (len(required_k) ** 2)))
             critical = float(norm.ppf(0.975))
-            worst_index = int(np.argmin(deltas))
-            minimum = float(deltas[worst_index])
+            exact_deltas = [
+                Fraction(
+                    count_maps["raw_wins"][k][strategy],
+                    count_maps["raw_attempted_exposures"][k][strategy],
+                )
+                - Fraction(1, k)
+                for k in required_k
+            ]
+            worst_index = min(
+                range(len(required_k)), key=lambda i: (exact_deltas[i], required_k[i])
+            )
+            minimum = float(exact_deltas[worst_index])
             row.update(
                 {
                     **{
@@ -837,21 +937,32 @@ def _across_k_estimates(
             safety = int(cast(int, row["raw_safety_limit_exposures"]))
             row["safety_limit_exposure_rate"] = safety / attempted
             complete_strategies.append(strategy)
-            complete_vectors.append(deltas.tolist())
+            complete_vectors.append(exact_deltas)
         rows.append(row)
 
     output = pd.DataFrame(rows)
     strategies_array = np.asarray(complete_strategies, dtype=np.int64)
     vectors = np.asarray(complete_vectors, dtype=float)
-    if len(complete_strategies):
-        pareto = _pareto_membership(vectors, strategies_array)
+    keys = np.empty(0, dtype=np.int64)
+    if complete_strategies:
+        exact_vectors = np.asarray(complete_vectors, dtype=object)
+        pareto = _pareto_membership(exact_vectors, strategies_array)
         output.loc[output["strategy"].isin(strategies_array[pareto]), "pareto_member"] = True
-        minima = vectors.min(axis=1)
-        best_minimum = float(minima.max())
-        tied = strategies_array[np.isclose(minima, best_minimum, rtol=0.0, atol=1e-15)]
-        leader = int(tied.min())
+        minima = exact_vectors.min(axis=1)
+        leader = strategies_array[_exact_order(strategies_array, minima)[0]]
         output.loc[output["strategy"] == leader, "maximin_leader"] = True
-    return output, strategies_array, vectors
+        wins, exposures = (
+            np.asarray(
+                [
+                    [count_maps[name][k][strategy] for strategy in complete_strategies]
+                    for k in required_k
+                ],
+                dtype=np.int64,
+            )
+            for name in ("raw_wins", "raw_attempted_exposures")
+        )
+        keys = _exact_weighted_keys(wins, exposures, _equal_weights(len(required_k)))
+    return _with_score_ranks(output, strategies_array, keys), strategies_array, vectors
 
 
 def _batch_arrays(
@@ -875,7 +986,7 @@ def _batch_arrays(
         exposures = exposures.loc[~zero_containing_vectors]
         if wins.empty:
             raise ValueError("joint resampling has no positive-exposure batch vectors")
-        arrays[k] = (wins.to_numpy(dtype=float), exposures.to_numpy(dtype=float))
+        arrays[k] = (wins.to_numpy(dtype=np.int64), exposures.to_numpy(dtype=np.int64))
     return arrays
 
 
@@ -908,6 +1019,8 @@ def _joint_batch_resampling(
 
     for replicate in range(replicates):
         replicate_scores = np.zeros(strategy_count, dtype=float)
+        win_totals = []
+        exposure_totals = []
         for k in required_k:
             wins, exposures = arrays[k]
             batch_count = wins.shape[0]
@@ -922,9 +1035,14 @@ def _joint_batch_resampling(
             total_exposures = exposures[selected].sum(axis=0)
             if np.any(total_exposures <= 0):
                 raise ValueError("joint batch resampling produced zero complete-support exposure")
+            win_totals.append(total_wins)
+            exposure_totals.append(total_exposures)
             replicate_scores += total_wins / total_exposures - 1.0 / k
         replicate_scores /= len(required_k)
-        order = np.lexsort((strategies, -replicate_scores))
+        keys = _exact_weighted_keys(
+            np.asarray(win_totals), np.asarray(exposure_totals), _equal_weights(len(required_k))
+        )
+        order = _exact_order(strategies, keys)
         ranks = np.empty(strategy_count, dtype=np.int64)
         ranks[order] = np.arange(1, strategy_count + 1)
         rank_sum += ranks
@@ -1033,21 +1151,22 @@ class _BootstrapRangeWriter:
             scores = np.lib.format.open_memmap(
                 path,
                 mode="w+",
-                dtype=np.dtype("<f8"),
+                dtype=_BOOTSTRAP_RESULT_DTYPE,
                 shape=(stop - start, len(strategies)),
             )
             # Four integer work vectors plus one score row stay below the
             # configured cell budget even for very wide strategy grids.
             bytes_per_strategy = 5 * np.dtype("<i8").itemsize
             strategy_chunk = max(1, self.max_batch_bytes // bytes_per_strategy)
+            totals_shape = (len(self.required_k), len(strategies))
+            win_totals = np.empty(totals_shape, dtype=np.int64)
+            exposure_totals = np.empty(totals_shape, dtype=np.int64)
+            weights = _equal_weights(len(self.required_k))
             for output_row, replicate in enumerate(range(start, stop)):
-                replicate_scores = scores[output_row]
+                replicate_scores = scores["score"][output_row]
                 replicate_scores.fill(0.0)
-                for k, matrix, (positions, eligible) in zip(
-                    self.required_k,
-                    matrices,
-                    projections,
-                    strict=True,
+                for k_index, (k, matrix, (positions, eligible)) in enumerate(
+                    zip(self.required_k, matrices, projections, strict=True)
                 ):
                     rng = coordinate_rng(
                         RandomPurpose.BOOTSTRAP,
@@ -1085,10 +1204,14 @@ class _BootstrapRangeWriter:
                             raise ValueError(
                                 "joint batch resampling produced zero complete-support exposure"
                             )
-                        replicate_scores[column_start:column_stop] += (
-                            total_wins / total_exposures - 1.0 / k
-                        )
+                        columns = slice(column_start, column_stop)
+                        win_totals[k_index, columns] = total_wins
+                        exposure_totals[k_index, columns] = total_exposures
+                        replicate_scores[columns] += total_wins / total_exposures - 1.0 / k
                 replicate_scores /= len(self.required_k)
+                keys = _exact_weighted_keys(win_totals, exposure_totals, weights)
+                order = _exact_order(strategies, keys)
+                scores["position"][output_row, order] = np.arange(1, len(order) + 1)
             scores.flush()
             del scores
         finally:
@@ -1126,8 +1249,8 @@ def _bootstrap_identity(
         input_identities=inputs,
         statistical_config_sha256=cfg.partition_dependency_sha("metrics", "performance_bootstrap"),
         code_identity_sha256=resolved_code_identity_sha256(cfg),
-        schema_version=1,
-        method_version=_PERFORMANCE_METHOD_VERSION,
+        schema_version=2,
+        method_version=3,
     )
 
 
@@ -1197,16 +1320,18 @@ def _reduce_bootstrap_ranges(
             raise RuntimeError("bootstrap ranges are not contiguous in replicate-ID order")
         shard_path = cfg.performance_bootstrap_ranges_dir() / "units" / unit.relative_output
         scores = np.load(shard_path, mmap_mode="r", allow_pickle=False)
-        if scores.dtype != np.dtype("<f8") or scores.shape != (stop - start, strategy_count):
+        if scores.dtype != _BOOTSTRAP_RESULT_DTYPE or scores.shape != (
+            stop - start,
+            strategy_count,
+        ):
             raise ValueError(f"invalid bootstrap result shard: {shard_path}")
-        for replicate_scores in scores:
+        for replicate in scores:
             guard.check_before_schedule()
-            order = np.lexsort((strategies, -replicate_scores))
-            ranks = np.empty(strategy_count, dtype=np.int64)
-            ranks[order] = np.arange(1, strategy_count + 1)
+            replicate_scores = replicate["score"]
+            ranks = replicate["position"].astype(np.int64)
             rank_sum += ranks
             rank_square_sum += ranks * ranks
-            top_counts[order[:top_n]] += 1
+            top_counts += ranks <= top_n
             shortlist_counts += replicate_scores >= replicate_scores.max() - delta
             for control_position, control_index in enumerate(control_indices):
                 contrasts = replicate_scores - replicate_scores[control_index]
@@ -1402,6 +1527,10 @@ def _player_count_effect_diagnostics(
         )
         rows.append(spread)
 
+    per_k_ranks = {
+        k: frame.set_index("strategy")["score_tied_rank"].to_dict()
+        for k, frame in estimates.items()
+    }
     for left_index, k_a in enumerate(required_k):
         for k_b in required_k[left_index + 1 :]:
             common = [
@@ -1434,11 +1563,11 @@ def _player_count_effect_diagnostics(
                 rows.append(row)
             rank_row = base_row("pairwise_k_rank_agreement")
             ranks_a = np.asarray(
-                [float(cast(float, values[(k_a, strategy)])) for strategy in common],
+                [per_k_ranks[k_a][strategy] for strategy in common],
                 dtype=np.float64,
             )
             ranks_b = np.asarray(
-                [float(cast(float, values[(k_b, strategy)])) for strategy in common],
+                [per_k_ranks[k_b][strategy] for strategy in common],
                 dtype=np.float64,
             )
             rank_row.update(
@@ -1492,6 +1621,7 @@ def _write_frame(
             "procedure": operation,
             "parameters": {
                 "attempted_win_precision_method": _BY_K_PRECISION_METHOD,
+                "score_order_method": _RANK_METHOD,
                 **({"ordinary_alpha": _ATTEMPT_ALPHA} if scope is ArtifactScope.BY_K else {}),
             },
         },
@@ -1649,7 +1779,7 @@ def build_canonical_performance(cfg: AppConfig, *, force: bool = False) -> Perfo
         sources=sources,
         player_counts=required_k,
         grouping_keys=["root_seed", "strategy"],
-        uncertainty_method="joint_deterministic_batch_resampling_diagnostic",
+        uncertainty_method=_JOINT_BATCH_DIAGNOSTIC,
         k_aggregation_method="equal_k",
     )
     _write_frame(
@@ -1661,7 +1791,7 @@ def build_canonical_performance(cfg: AppConfig, *, force: bool = False) -> Perfo
         sources=sources,
         player_counts=required_k,
         grouping_keys=["root_seed", "strategy", "control_strategy"],
-        uncertainty_method="joint_deterministic_batch_resampling_diagnostic",
+        uncertainty_method=_JOINT_BATCH_DIAGNOSTIC,
         k_aggregation_method="equal_k",
     )
     diagnostic_method = "equal_k" if cfg.k_aggregation.method == "equal-k" else "declared_mapping"

@@ -28,14 +28,14 @@ def _read_frame(path: Path, *, operation: str) -> tuple[pd.DataFrame, str]:
 def _correlation(frame: pd.DataFrame, method: str) -> float | None:
     selected = frame.loc[
         frame["scored_by_both_methods"].astype(bool),
-        ["win_rate_rank", "trueskill_rank"],
+        ["win_rate_tied_rank", "trueskill_tied_rank"],
     ].dropna()
     if len(selected) < 2:
         return None
     statistic = (
-        spearmanr(selected["win_rate_rank"], selected["trueskill_rank"]).statistic
+        spearmanr(selected["win_rate_tied_rank"], selected["trueskill_tied_rank"]).statistic
         if method == "spearman"
-        else kendalltau(selected["win_rate_rank"], selected["trueskill_rank"]).statistic
+        else kendalltau(selected["win_rate_tied_rank"], selected["trueskill_tied_rank"]).statistic
     )
     value = float(statistic)
     return value if pd.notna(value) else None
@@ -54,10 +54,10 @@ def _set_overlap(left: set[str], right: set[str]) -> dict[str, int | float | Non
 
 
 def _preference(rank_a: object, rank_b: object) -> str | None:
-    value_a = float(cast(Any, rank_a))
-    value_b = float(cast(Any, rank_b))
-    if pd.isna(value_a) or pd.isna(value_b):
+    if pd.isna(cast(Any, rank_a)) or pd.isna(cast(Any, rank_b)):
         return None
+    value_a = int(cast(Any, rank_a))
+    value_b = int(cast(Any, rank_b))
     if value_a == value_b:
         return None
     return "a" if value_a < value_b else "b"
@@ -91,8 +91,10 @@ def _pair_agreement(membership: pd.DataFrame, inference: pd.DataFrame) -> pd.Dat
             raise ValueError("H2H inference contains a strategy outside candidate provenance")
         row_a = ranks.loc[strategy_a]
         row_b = ranks.loc[strategy_b]
-        win_preference = _preference(row_a["win_rate_rank"], row_b["win_rate_rank"])
-        trueskill_preference = _preference(row_a["trueskill_rank"], row_b["trueskill_rank"])
+        win_preference = _preference(row_a["win_rate_tied_rank"], row_b["win_rate_tied_rank"])
+        trueskill_preference = _preference(
+            row_a["trueskill_tied_rank"], row_b["trueskill_tied_rank"]
+        )
         decision = str(raw["decision_class"])
         h2h_direction = _h2h_direction(raw)
         rows.append(
@@ -171,6 +173,7 @@ def _summary(
         "conditioning": "agreement_is_conditioned_on_the_frozen_finalist_family",
         "common_scored_population_count": int(membership["scored_by_both_methods"].sum()),
         "rank_agreement": {
+            "method": "shared_score_ranks_v1",
             "spearman": _correlation(membership, "spearman"),
             "kendall": _correlation(membership, "kendall"),
         },

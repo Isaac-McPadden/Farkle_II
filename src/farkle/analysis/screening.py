@@ -43,7 +43,7 @@ def _build_screening_frame(cfg: AppConfig, player_counts: list[int]) -> pd.DataF
         cfg.performance_bootstrap_path(),
         expected_sidecar={
             "scope": ArtifactScope.ACROSS_K.value,
-            "uncertainty_method": "joint_deterministic_batch_resampling",
+            "uncertainty_method": "joint_deterministic_batch_resampling_diagnostic",
         },
     ).to_pandas()
     if not across["complete_support"].all():
@@ -53,14 +53,11 @@ def _build_screening_frame(cfg: AppConfig, player_counts: list[int]) -> pd.DataF
             f"incomplete strategies: {incomplete[:20]}"
         )
     output = across.merge(bootstrap, on=["root_seed", "strategy"], validate="one_to_one")
-    output = output.sort_values(["equal_k_score", "strategy"], ascending=[False, True]).reset_index(
-        drop=True
-    )
-    output["score_order_position"] = output.index + 1
+    output = output.sort_values("score_order_position").reset_index(drop=True)
     output["observed_top_n"] = output["score_order_position"] <= min(
         cfg.screening.candidate_contribution_size, len(output)
     )
-    leader_score = float(output["equal_k_score"].max())
+    leader_score = float(output["equal_k_score"].iloc[0])
     output["within_across_k_practical_band"] = output["equal_k_score"] >= (
         leader_score - float(cfg.screening.delta_across_k or 0.0)
     )
@@ -118,6 +115,11 @@ def run(cfg: AppConfig, *, force: bool = False) -> None:
         "scope": ArtifactScope.ACROSS_K,
         "source_scope": ArtifactScope.ACROSS_K,
         "operation": "equal_k_mean",
+        "method_contract": {
+            "kind": "operation",
+            "procedure": "equal_k_mean",
+            "parameters": {"score_order_method": "exact_attempted_win_ratio_numeric_id_v1"},
+        },
         "baseline": "chance_1_over_k",
         "weighted_quantity": "chance_adjusted_win_rate",
         "k_aggregation_method": "equal_k",

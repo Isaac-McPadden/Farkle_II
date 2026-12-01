@@ -63,6 +63,8 @@ def _write_inputs(cfg: AppConfig) -> None:
             "strategy": [1, 2],
             "complete_support": [True, True],
             "equal_k_score": [0.10, 0.08],
+            "score_order_position": [1, 2],
+            "score_tied_rank": [1, 2],
             "pareto_member": [True, False],
             "maximin_leader": [True, False],
         }
@@ -91,7 +93,7 @@ def _write_inputs(cfg: AppConfig) -> None:
         scope=ArtifactScope.ACROSS_K,
         operation="equal_k_mean",
         player_counts=[2, 4],
-        uncertainty_method="joint_deterministic_batch_resampling",
+        uncertainty_method="joint_deterministic_batch_resampling_diagnostic",
     )
     for k, deltas, rates in (
         (2, [0.12, 0.10], [0.62, 0.60]),

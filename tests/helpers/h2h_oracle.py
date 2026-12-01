@@ -52,6 +52,14 @@ def write_fixture_contribution(
 ) -> None:
     frame = frame.copy()
     frame["strategy"] = pd.array(frame["strategy"].tolist(), dtype="Int32")
+    if (
+        operation in {"equal_k_mean", "declared_k_weighted_mean"}
+        and "score_order_position" not in frame
+    ):
+        score = "across_k_score" if "across_k_score" in frame else "equal_k_score"
+        ordered = frame.sort_values([score, "strategy"], ascending=[False, True])
+        frame["score_order_position"] = pd.Series(range(1, len(frame) + 1), index=ordered.index)
+        frame["score_tied_rank"] = frame[score].rank(method="min", ascending=False).astype("Int64")
     table = pa.Table.from_pandas(frame, preserve_index=False)
     is_trueskill = operation == "equal_root_k_percentile_mean" and current_trueskill_contract
     sidecar = make_artifact_sidecar(

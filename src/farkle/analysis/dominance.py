@@ -219,7 +219,7 @@ def _read_inference(cfg: AppConfig) -> pd.DataFrame:
 def _read_tournament_screening_scores(
     cfg: AppConfig,
     nodes: set[str],
-) -> tuple[dict[str, float], Path]:
+) -> tuple[dict[str, tuple[float, int]], Path]:
     """Read the canonical tournament score used only for within-front display."""
 
     roots = tuple(int(root) for root in (cfg.sim.seed_list or [cfg.sim.seed]))
@@ -235,6 +235,7 @@ def _read_tournament_screening_scores(
         score_column = "equal_k_score"
     else:
         raise ValueError(f"dominance requires one or two configured roots, found {roots}")
+    required.add("score_order_position")
     sidecar = validate_artifact_sidecar(path, expected={"scope": expected_scope})
     if sidecar.operation not in _SCREENING_SCORE_OPERATIONS:
         raise ValueError(
@@ -259,14 +260,16 @@ def _read_tournament_screening_scores(
         raise ValueError(f"tournament screening scores lack complete support: {incomplete}")
     if selected[score_column].isna().any():
         raise ValueError("tournament screening scores contain unavailable finalist values")
+    positions = selected["score_order_position"]
+    if positions.isna().any() or positions.duplicated().any():
+        raise ValueError("tournament screening scores lack canonical finalist positions")
     return (
-        dict(
-            zip(
-                selected["strategy"],
-                selected[score_column].astype(float),
-                strict=True,
-            )
-        ),
+        {
+            str(strategy): (float(score), int(position))
+            for strategy, score, position in selected[
+                ["strategy", score_column, "score_order_position"]
+            ].itertuples(index=False, name=None)
+        },
         path,
     )
 
@@ -366,7 +369,7 @@ def _descriptive_scores(
     nodes: set[str],
     practical_edges: set[tuple[str, str]],
     statistical_edges: set[tuple[str, str]],
-    tournament_scores: dict[str, float],
+    tournament_scores: dict[str, tuple[float, int]],
 ) -> pd.DataFrame:
     rates: dict[str, list[float]] = {node: [] for node in nodes}
     completion_rates: dict[str, float] = {}
@@ -418,7 +421,8 @@ def _descriptive_scores(
                 "practical_net_wins": practical_wins - practical_losses,
                 "statistical_wins": statistical_wins,
                 "statistical_losses": statistical_losses,
-                "tournament_screening_score": tournament_scores[strategy],
+                "tournament_screening_score": tournament_scores[strategy][0],
+                "tournament_score_order_position": tournament_scores[strategy][1],
             }
         )
     return pd.DataFrame(rows)
@@ -437,10 +441,9 @@ def _front_frame(
     sort_columns = [
         "round_robin_mean_win_rate",
         "practical_net_wins",
-        "tournament_screening_score",
-        "strategy",
+        "tournament_score_order_position",
     ]
-    ascending = [False, False, False, True]
+    ascending = [False, False, True]
     for graph_type in ("practical", "statistical"):
         front_column = f"{graph_type}_front"
         position_column = f"{graph_type}_display_position_within_front"

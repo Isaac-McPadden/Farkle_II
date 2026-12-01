@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Hashable, Sequence
 from dataclasses import asdict, dataclass
+from fractions import Fraction
 from math import ceil, sqrt
 from pathlib import Path
 from typing import Final, cast
@@ -32,10 +33,16 @@ from farkle.analysis.performance import (
     _ATTEMPT_PRECISION_VERSION,
     _BATCH_MATRIX_DTYPE,
     _BY_K_PRECISION_METHOD,
+    _RANK_METHOD,
     _batch_precision_status,
+    _equal_weights,
+    _exact_order,
+    _exact_weighted_keys,
     _links_to,
     _marginal_win_intervals,
     _validate_matrix_array,
+    _with_by_k_ranks,
+    _with_score_ranks,
     _write_batch_matrix,
 )
 from farkle.config import AppConfig, ArtifactScope
@@ -300,8 +307,8 @@ def _estimate_k(
         positive = group.loc[group["raw_player_game_exposures"] > 0]
         batch_wins = positive["raw_wins"].to_numpy(dtype=float)
         batch_exposures = positive["raw_player_game_exposures"].to_numpy(dtype=float)
-        wins = int(batch_wins.sum())
-        exposures = int(batch_exposures.sum())
+        wins = int(positive["raw_wins"].sum())
+        exposures = int(positive["raw_player_game_exposures"].sum())
         completed_exposures = int(group["raw_completed_player_game_exposures"].sum())
         safety_exposures = int(group["raw_safety_limit_player_game_exposures"].sum())
         losses = int(group["raw_losses"].sum())
@@ -358,7 +365,7 @@ def _estimate_k(
         )
     output = pd.DataFrame(rows)
     exposures_array = output["raw_exposures"].to_numpy()
-    return output.assign(
+    output = output.assign(
         **_marginal_win_intervals(
             output["raw_wins"].to_numpy(),
             exposures_array,
@@ -369,6 +376,8 @@ def _estimate_k(
             exposures_array, output["raw_batches"].to_numpy(), output["batch_mcse"].to_numpy()
         ),
     )
+
+    return _with_by_k_ranks(output)
 
 
 def _matrix_batch_count(cell: RootBatchCell) -> int:
@@ -508,7 +517,7 @@ def _estimate_matrix_cells(
         interval_low[eligible] = np.maximum(0.0, rates[eligible] - critical * mcse[eligible])
         interval_high[eligible] = np.minimum(1.0, rates[eligible] + critical * mcse[eligible])
     effects = rates - 1.0 / k
-    return pd.DataFrame(
+    frame = pd.DataFrame(
         {
             "estimate_scope": estimate_scope,
             "root_seed": root_seed,
@@ -556,6 +565,7 @@ def _estimate_matrix_cells(
             ],
         }
     )
+    return _with_by_k_ranks(frame)
 
 
 def _k_weights(cfg: AppConfig, required_k: list[int]) -> dict[int, float]:
@@ -573,11 +583,20 @@ def _k_weights(cfg: AppConfig, required_k: list[int]) -> dict[int, float]:
     return weights
 
 
+def _exact_k_weights(
+    cfg: AppConfig, required_k: list[int], weights: dict[int, float]
+) -> tuple[Fraction, ...]:
+    if cfg.k_aggregation.method == "equal-k":
+        return _equal_weights(len(required_k))
+    return tuple(Fraction(str(weights[k])) for k in required_k)
+
+
 def _estimate_across_k(
     estimates: dict[int, pd.DataFrame],
     *,
     required_k: list[int],
     weights: dict[int, float],
+    exact_weights: tuple[Fraction, ...],
     estimate_scope: str,
     root_seed: int | None,
     practical_delta: float,
@@ -623,7 +642,15 @@ def _estimate_across_k(
         weight_array = np.asarray([weights[k] for k in required_k], dtype=float)
         score = float(np.dot(weight_array, values))
         mcse = float(sqrt(np.dot(weight_array * weight_array, variances)))
-        worst_position = int(np.argmin(values))
+        exact_deltas = [
+            Fraction(
+                count_maps["raw_wins"][k][strategy],
+                count_maps["raw_attempted_exposures"][k][strategy],
+            )
+            - Fraction(1, k)
+            for k in required_k
+        ]
+        worst_position = min(range(len(required_k)), key=lambda i: (exact_deltas[i], required_k[i]))
         rows.append(
             {
                 "estimate_scope": estimate_scope,
@@ -644,7 +671,7 @@ def _estimate_across_k(
                 "batch_precision_status": (
                     "diagnostic" if np.isfinite(mcse) else "unavailable_component"
                 ),
-                "minimum_chance_delta": float(values[worst_position]),
+                "minimum_chance_delta": float(exact_deltas[worst_position]),
                 "worst_k": required_k[worst_position],
                 "practical_delta": practical_delta,
                 "practical_threshold_basis": "observed_estimate",
@@ -656,32 +683,31 @@ def _estimate_across_k(
         rows[-1]["safety_limit_exposure_rate"] = int(
             cast(int, rows[-1]["raw_safety_limit_exposures"])
         ) / int(cast(int, rows[-1]["raw_attempted_exposures"]))
-    return pd.DataFrame(rows)
+    wins, exposures = (
+        np.asarray(
+            [[count_maps[name][k][strategy] for strategy in strategies] for k in required_k],
+            dtype=np.int64,
+        )
+        for name in ("raw_wins", "raw_attempted_exposures")
+    )
+    keys = _exact_weighted_keys(wins, exposures, exact_weights)
+    return _with_score_ranks(pd.DataFrame(rows), np.asarray(strategies, dtype=np.int64), keys)
 
 
 def cfg_method_name(weights: dict[int, float], required_k: list[int]) -> str:
     """Name equal or declared weighting from exact normalized values."""
 
     equal = 1.0 / len(required_k)
-    if all(abs(weights[k] - equal) <= 1e-15 for k in required_k):
+    if all(weights[k] == equal for k in required_k):
         return "equal_k_mean"
     return "declared_k_weighted_mean"
 
 
-def _rank_vector(frame: pd.DataFrame, score_column: str) -> tuple[np.ndarray, np.ndarray]:
-    """Return stable strategy order and one-based ranks."""
-
-    ordered = frame.sort_values(
-        [score_column, "strategy"], ascending=[False, True], kind="mergesort"
+def _rank_map(frame: pd.DataFrame, *, tied: bool = False) -> dict[int, int]:
+    column = "score_tied_rank" if tied else "score_order_position"
+    return dict(
+        zip(frame["strategy"].astype(int).tolist(), frame[column].astype(int).tolist(), strict=True)
     )
-    strategies = ordered["strategy"].to_numpy(dtype=np.int64)
-    ranks = np.arange(1, len(ordered) + 1, dtype=np.int64)
-    return strategies, ranks
-
-
-def _rank_map(frame: pd.DataFrame, score_column: str) -> dict[int, int]:
-    strategies, ranks = _rank_vector(frame, score_column)
-    return dict(zip(strategies.tolist(), ranks.tolist(), strict=True))
 
 
 def _correlations(rank_a: dict[int, int], rank_b: dict[int, int]) -> tuple[float, float]:
@@ -708,10 +734,10 @@ def _rank_and_selection_stability(
     frame_a = across_by_scope[f"root_{root_a}"]
     frame_b = across_by_scope[f"root_{root_b}"]
     combined = across_by_scope["combined_roots"]
-    rank_a = _rank_map(frame_a, "across_k_score")
-    rank_b = _rank_map(frame_b, "across_k_score")
-    rank_combined = _rank_map(combined, "across_k_score")
-    spearman, kendall = _correlations(rank_a, rank_b)
+    rank_a = _rank_map(frame_a)
+    rank_b = _rank_map(frame_b)
+    rank_combined = _rank_map(combined)
+    spearman, kendall = _correlations(_rank_map(frame_a, tied=True), _rank_map(frame_b, tied=True))
     movements = np.asarray([abs(rank_a[s] - rank_b[s]) for s in sorted(rank_a)], dtype=float)
     cutoff = min(cfg.screening.candidate_contribution_size, len(rank_combined))
     combined_top = {strategy for strategy, rank in rank_combined.items() if rank <= cutoff}
@@ -862,7 +888,7 @@ def _root_bootstrap_identity(
             else resolved_code_identity_sha256(cfg)
         ),
         schema_version=1,
-        method_version=ROOT_STABILITY_METHOD_VERSION,
+        method_version=4 if family == "top_n" else ROOT_STABILITY_METHOD_VERSION,
     )
 
 
@@ -900,7 +926,7 @@ class _RootTopNRangeWriter:
     roots: tuple[int, int]
     required_k: tuple[int, ...]
     strategies: tuple[int, ...]
-    weights: tuple[float, ...]
+    weights: tuple[Fraction, ...]
     top_n: int
     max_batch_bytes: int
 
@@ -938,8 +964,10 @@ class _RootTopNRangeWriter:
             output.fill(0)
             for row, replicate in enumerate(range(start, stop)):
                 for root_index, root in enumerate(self.roots):
-                    scores = np.zeros(len(strategy_ids), dtype=np.float64)
-                    for k, weight in zip(self.required_k, self.weights, strict=True):
+                    totals_shape = (len(self.required_k), len(strategy_ids))
+                    win_totals = np.empty(totals_shape, dtype=np.int64)
+                    exposure_totals = np.empty(totals_shape, dtype=np.int64)
+                    for k_index, k in enumerate(self.required_k):
                         matrix = matrices[(root, k)]
                         eligible = eligible_batches[(root, k)]
                         rng = coordinate_rng(
@@ -976,10 +1004,10 @@ class _RootTopNRangeWriter:
                                 raise ValueError(
                                     "root bootstrap produced zero complete-support exposure"
                                 )
-                            scores[column_start:column_stop] += weight * (
-                                wins / exposures - 1.0 / k
-                            )
-                    order = np.lexsort((strategy_ids, -scores))
+                            win_totals[k_index, column_start:column_stop] = wins
+                            exposure_totals[k_index, column_start:column_stop] = exposures
+                    keys = _exact_weighted_keys(win_totals, exposure_totals, self.weights)
+                    order = _exact_order(strategy_ids, keys)
                     output[row, root_index, order[: self.top_n]] = 1
             output.flush()
             del output
@@ -1009,7 +1037,7 @@ def _root_bootstrap_top_n_inclusion(
         roots,
         tuple(required_k),
         tuple(int(value) for value in strategies),
-        tuple(weights[k] for k in required_k),
+        _exact_k_weights(cfg, required_k, weights),
         min(cfg.screening.candidate_contribution_size, len(strategies)),
         int(
             cfg.resources.stage_batch_bytes.get(
@@ -1127,6 +1155,7 @@ def _scope_estimates(
             estimates,
             required_k=required_k,
             weights=weights,
+            exact_weights=_exact_k_weights(cfg, required_k, weights),
             estimate_scope=scope,
             root_seed=(int(scope.removeprefix("root_")) if scope.startswith("root_") else None),
             practical_delta=cfg.screening.delta_across_k,
@@ -1550,7 +1579,8 @@ def _matched_count_convergence(
 
     minimum_batches = min(_matrix_batch_count(cell) for cell in cells.values())
     final_combined = final_across["combined_roots"]
-    final_rank = _rank_map(final_combined, "across_k_score")
+    final_rank = _rank_map(final_combined)
+    final_ties = _rank_map(final_combined, tied=True)
     delta = cfg.screening.delta_across_k
     if delta is None:
         raise ValueError("screening.delta_across_k is required")
@@ -1572,13 +1602,15 @@ def _matched_count_convergence(
         )
         root_a_scope = f"root_{roots[0]}"
         root_b_scope = f"root_{roots[1]}"
-        rank_a = _rank_map(partial_across[root_a_scope], "across_k_score")
-        rank_b = _rank_map(partial_across[root_b_scope], "across_k_score")
-        rank_combined = _rank_map(partial_across["combined_roots"], "across_k_score")
-        root_spearman, root_kendall = _correlations(rank_a, rank_b)
-        root_a_final_spearman, _ = _correlations(rank_a, final_rank)
-        root_b_final_spearman, _ = _correlations(rank_b, final_rank)
-        combined_final_spearman, combined_final_kendall = _correlations(rank_combined, final_rank)
+        rank_a = _rank_map(partial_across[root_a_scope])
+        rank_b = _rank_map(partial_across[root_b_scope])
+        ties_a = _rank_map(partial_across[root_a_scope], tied=True)
+        ties_b = _rank_map(partial_across[root_b_scope], tied=True)
+        ties_combined = _rank_map(partial_across["combined_roots"], tied=True)
+        root_spearman, root_kendall = _correlations(ties_a, ties_b)
+        root_a_final_spearman, _ = _correlations(ties_a, final_ties)
+        root_b_final_spearman, _ = _correlations(ties_b, final_ties)
+        combined_final_spearman, combined_final_kendall = _correlations(ties_combined, final_ties)
         set_a = {strategy for strategy, rank in rank_a.items() if rank <= cutoff}
         set_b = {strategy for strategy, rank in rank_b.items() if rank <= cutoff}
         partial_scores = (
@@ -1705,6 +1737,7 @@ def _half_drift(
                 estimates,
                 required_k=required_k,
                 weights=weights,
+                exact_weights=_exact_k_weights(cfg, required_k, weights),
                 estimate_scope=half,
                 root_seed=root,
                 practical_delta=across_delta,
@@ -1781,6 +1814,7 @@ def _write_frame(
                 "method_version": ROOT_STABILITY_METHOD_VERSION,
                 "design_interpretation": "fixed_design_descriptive_reproducibility",
                 "attempted_win_precision_method_version": _ATTEMPT_PRECISION_VERSION,
+                "score_order_method": _RANK_METHOD,
                 "interval_role": "pointwise_marginal_or_descriptive_batch",
                 "root_population_inference": "none",
                 "multiple_testing_inference": "none",

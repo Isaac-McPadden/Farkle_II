@@ -313,6 +313,7 @@ def test_two_root_combination_and_stability_contract(tmp_path: Path) -> None:
                         "method_version": 3,
                         "design_interpretation": ("fixed_design_descriptive_reproducibility"),
                         "attempted_win_precision_method_version": 1,
+                        "score_order_method": "exact_attempted_win_ratio_numeric_id_v1",
                         "interval_role": "pointwise_marginal_or_descriptive_batch",
                         "root_population_inference": "none",
                         "multiple_testing_inference": "none",

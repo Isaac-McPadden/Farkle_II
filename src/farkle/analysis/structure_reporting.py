@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Final, cast
 
@@ -12,6 +13,7 @@ import pandas as pd
 import pyarrow.parquet as pq
 
 from farkle.analysis.h2h_inference import CONCLUSION_FLAGS, validate_pair_conclusions
+from farkle.analysis.performance import _RANK_METHOD, _pareto_membership
 from farkle.config import AppConfig, ArtifactScope
 from farkle.orchestration.profile_metadata import resolved_profile_metadata
 from farkle.utils.artifact_contract import (
@@ -137,6 +139,8 @@ def _performance_frame(
         raise ValueError("report performance requires one nonempty row per strategy")
     if not frame["complete_support"].astype(bool).all():
         raise ValueError("report performance refuses incomplete configured k support")
+    if not {"score_order_position", "score_tied_rank"}.issubset(frame.columns):
+        raise ValueError("report performance lacks canonical score ranks")
     return frame, sidecar, score_column
 
 
@@ -144,8 +148,8 @@ def _by_k_vectors(
     cfg: AppConfig,
     roots: tuple[int, ...],
     player_counts: list[int],
-) -> tuple[dict[str, list[float]], list[Path], list[dict[str, Any]]]:
-    values: dict[str, list[float]] = {}
+) -> tuple[dict[str, list[Fraction]], list[Path], list[dict[str, Any]]]:
+    values: dict[str, list[Fraction]] = {}
     sources: list[Path] = []
     safety_cells: list[dict[str, Any]] = []
     for k in player_counts:
@@ -201,10 +205,14 @@ def _by_k_vectors(
         frame["strategy"] = frame["strategy"].astype(str)
         if frame["strategy"].duplicated().any():
             raise ValueError(f"per-k report evidence contains duplicate strategies for k={k}")
-        for strategy, chance_delta in zip(
-            frame["strategy"], frame["chance_delta"].astype(float), strict=True
-        ):
-            values.setdefault(strategy, []).append(float(chance_delta))
+        for strategy, wins, exposures in frame[
+            ["strategy", "raw_wins", "raw_attempted_exposures"]
+        ].itertuples(index=False, name=None):
+            if exposures <= 0:
+                raise ValueError(f"per-k report has no exposure for strategy {strategy}, k={k}")
+            values.setdefault(strategy, []).append(
+                Fraction(int(wins), int(exposures)) - Fraction(1, k)
+            )
     incomplete = {
         strategy: len(vector)
         for strategy, vector in values.items()
@@ -216,48 +224,45 @@ def _by_k_vectors(
 
 
 def _robustness(
-    vectors: dict[str, list[float]], player_counts: list[int] | None = None
+    vectors: dict[str, list[Fraction]], player_counts: list[int] | None = None
 ) -> dict[str, Any]:
-    strategies = sorted(vectors)
-    pareto: list[str] = []
-    for strategy in strategies:
-        candidate = np.asarray(vectors[strategy], dtype=float)
-        dominated = False
-        for other in strategies:
-            if other == strategy:
-                continue
-            comparison = np.asarray(vectors[other], dtype=float)
-            if np.all(comparison >= candidate) and np.any(comparison > candidate):
-                dominated = True
-                break
-        if not dominated:
-            pareto.append(strategy)
-    minima = {strategy: float(min(values)) for strategy, values in vectors.items()}
-    maximin_value = max(minima.values())
-    maximin_leader = min(
+    strategies = sorted(vectors, key=int)
+    ids = np.asarray([int(strategy) for strategy in strategies], dtype=np.int64)
+    matrix = np.asarray([vectors[strategy] for strategy in strategies], dtype=object)
+    pareto = [
         strategy
-        for strategy, value in minima.items()
-        if np.isclose(value, maximin_value, rtol=0.0, atol=1e-15)
-    )
+        for strategy, member in zip(strategies, _pareto_membership(matrix, ids), strict=True)
+        if member
+    ]
+    minima = {strategy: min(values) for strategy, values in vectors.items()}
+    maximin_leader = min(strategies, key=lambda strategy: (-minima[strategy], int(strategy)))
     return {
         "pareto_members": pareto,
         "pareto_member_count": len(pareto),
         "maximin_descriptive_leader": maximin_leader,
-        "maximin_value": maximin_value,
+        "maximin_value": float(minima[maximin_leader]),
         "per_k_specialists": [
             {
                 "k": player_counts[index] if player_counts is not None else index,
                 "strategies": [
-                    s
-                    for s in strategies
-                    if vectors[s][index] == max(v[index] for v in vectors.values())
+                    strategy
+                    for strategy, value in zip(strategies, column, strict=True)
+                    if value == best
                 ],
-                "chance_delta": max(v[index] for v in vectors.values()),
+                "chance_delta": float(best),
             }
-            for index in range(len(next(iter(vectors.values()))))
+            for index, column in enumerate(matrix.T)
+            for best in (max(column),)
         ],
         "interpretation": "pareto_membership_and_maximin_are_distinct_descriptive_summaries",
     }
+
+
+def _screening_leaders(performance: pd.DataFrame, score_column: str) -> tuple[list[str], float]:
+    leaders = performance.loc[performance["score_tied_rank"].eq(1)].sort_values(
+        "score_order_position"
+    )
+    return leaders["strategy"].astype(str).tolist(), float(leaders[score_column].iloc[0])
 
 
 def _normalized_weights(sidecar: ArtifactSidecar, player_counts: list[int]) -> dict[str, float]:
@@ -551,9 +556,7 @@ def _write_plot(
 ) -> None:
     import matplotlib.pyplot as plt
 
-    selected = performance.sort_values(
-        [score_column, "strategy"], ascending=[False, True], kind="mergesort"
-    ).head(30)
+    selected = performance.sort_values("score_order_position").head(30)
 
     def write(staged: Path) -> None:
         fig, axis = plt.subplots(figsize=(10, 6))
@@ -728,9 +731,7 @@ def run(
         sidecar_artifacts=outputs,
     ):
         return
-    scores = performance.set_index("strategy")[score_column].astype(float)
-    best_score = float(scores.max())
-    screening_leaders = sorted(scores.index[np.isclose(scores, best_score)].tolist())
+    screening_leaders, best_score = _screening_leaders(performance, score_column)
     decision_counts = inference["decision_class"].astype(str).value_counts().to_dict()
     unresolved_pair_count = int((inference["unresolved"] | inference["nonviable"]).sum())
     if inference["equivalent"].any() and cfg.head2head.delta_equivalence is None:
@@ -838,6 +839,7 @@ def run(
         },
         "performance": {
             "screening_score_leaders": screening_leaders,
+            "score_order_method": _RANK_METHOD,
             "leader_score": best_score,
             "interpretation": "descriptive_complete_support_tournament_screening",
             "primary_rate": "win_rate_per_attempt",

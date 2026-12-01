@@ -50,7 +50,9 @@ def _inputs(cfg: AppConfig) -> None:
         {
             "strategy": ["A", "B", "C"],
             "win_rate_rank": [1, 2, 3],
+            "win_rate_tied_rank": [1, 2, 3],
             "trueskill_rank": [2, 1, 3],
+            "trueskill_tied_rank": [2, 1, 3],
             "scored_by_both_methods": [True, True, True],
             "initial_win_rate_contribution": [True, True, False],
             "initial_trueskill_contribution": [False, True, True],

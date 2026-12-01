@@ -336,6 +336,8 @@ def test_tied_win_rate_scores_use_stable_strategy_identifier_order() -> None:
             "strategy": [4, 2, 3, 1],
             "complete_support": [True, True, True, True],
             "score": [0.5, 0.5, 0.5, 0.6],
+            "score_order_position": [4, 2, 3, 1],
+            "score_tied_rank": [2, 2, 2, 1],
         }
     )
 

@@ -47,6 +47,8 @@ from farkle.utils.strategy_ids import (
 )
 
 _WIN_RATE_OPERATIONS: Final = {"equal_k_mean", "declared_k_weighted_mean"}
+_WIN_RATE_ORDER_METHOD: Final = "exact_attempted_win_ratio_numeric_id_v1"
+_WIN_RATE_ORDER_COLUMNS: Final = {"score_order_position", "score_tied_rank"}
 
 
 @dataclass(frozen=True)
@@ -71,6 +73,7 @@ class _RankedContribution:
     scores: dict[int, float]
     score_name: str
     sidecar: ArtifactSidecar
+    tied_ranks: dict[int, int] | None = None
 
     @property
     def ordered(self) -> list[int]:
@@ -112,13 +115,14 @@ def _rank_contribution(
     score_column: str,
     label: str,
     sidecar: ArtifactSidecar,
-    declared_rank_column: str | None = None,
+    declared_rank_column: str = "score_order_position",
+    tied_rank_column: str | None = "score_tied_rank",
 ) -> _RankedContribution:
     """Validate one canonical contribution and return its complete rank mapping."""
 
-    required = {"strategy", "complete_support", score_column}
-    if declared_rank_column is not None:
-        required.add(declared_rank_column)
+    required = {"strategy", "complete_support", score_column, declared_rank_column}
+    if tied_rank_column is not None:
+        required.add(tied_rank_column)
     missing = sorted(required.difference(frame.columns))
     if missing:
         raise ValueError(f"{label} contribution lacks columns: {missing}")
@@ -132,34 +136,35 @@ def _rank_contribution(
     if not np.isfinite(ranked[score_column].to_numpy(dtype=float)).all():
         raise ValueError(f"{label} contribution contains non-finite scores")
 
-    if declared_rank_column is None:
-        ranked = ranked.sort_values(
-            [score_column, "strategy"],
-            ascending=[False, True],
-            kind="mergesort",
-        ).reset_index(drop=True)
-        ranked["_source_rank"] = np.arange(1, len(ranked) + 1, dtype=np.int64)
-    else:
-        source_ranks = pd.to_numeric(ranked[declared_rank_column], errors="raise")
-        if not np.equal(source_ranks, np.floor(source_ranks)).all():
-            raise ValueError(f"{label} source ranks must be integers")
-        ranked["_source_rank"] = source_ranks.astype(int)
-        expected = list(range(1, len(ranked) + 1))
-        if sorted(ranked["_source_rank"].tolist()) != expected:
-            raise ValueError(f"{label} source ranks must be unique and contiguous")
-        ranked = ranked.sort_values("_source_rank", kind="mergesort").reset_index(drop=True)
+    source_ranks = pd.to_numeric(ranked[declared_rank_column], errors="raise")
+    expected = np.arange(1, len(ranked) + 1)
+    if not np.array_equal(np.sort(source_ranks.to_numpy()), expected):
+        raise ValueError(f"{label} source ranks must be unique contiguous integers")
+    ranked = ranked.sort_values(declared_rank_column, kind="mergesort").reset_index(drop=True)
+    if tied_rank_column is None:
         ordered_scores = ranked[score_column].to_numpy(dtype=float)
-        if len(ordered_scores) > 1 and np.any(ordered_scores[:-1] < ordered_scores[1:]):
+        if np.any(ordered_scores[:-1] < ordered_scores[1:]):
             raise ValueError(f"{label} source ranks disagree with descending scores")
+        starts = np.r_[True, ordered_scores[1:] != ordered_scores[:-1]][: len(ordered_scores)]
+        tied = np.maximum.accumulate(np.where(starts, expected, 0))
+    else:
+        tied = pd.to_numeric(ranked[tied_rank_column], errors="raise").to_numpy()
+        starts = np.r_[True, tied[1:] != tied[:-1]][: len(tied)]
+        if not np.array_equal(tied, np.maximum.accumulate(np.where(starts, expected, 0))):
+            raise ValueError(f"{label} source tied ranks do not match contiguous score groups")
+    strategies_array = ranked["strategy"].to_numpy()
+    if np.any((tied[:-1] == tied[1:]) & (strategies_array[:-1] >= strategies_array[1:])):
+        raise ValueError(f"{label} source ties must be ordered by ascending numeric strategy ID")
 
     strategies = ranked["strategy"].tolist()
-    ranks = dict(zip(strategies, ranked["_source_rank"].astype(int).tolist(), strict=True))
+    ranks = dict(zip(strategies, expected.tolist(), strict=True))
     scores = dict(zip(strategies, ranked[score_column].astype(float).tolist(), strict=True))
     return _RankedContribution(
         ranks=ranks,
         scores=scores,
         score_name=score_column,
         sidecar=sidecar,
+        tied_ranks=dict(zip(strategies, tied.astype(int).tolist(), strict=True)),
     )
 
 
@@ -185,7 +190,13 @@ def _load_win_rate_contribution(
             raise ArtifactContractError(
                 "two-root candidate freezing requires root_pair_stability seed scope"
             )
-        required = {"estimate_scope", "strategy", "across_k_score", "complete_support"}
+        required = {
+            "estimate_scope",
+            "strategy",
+            "across_k_score",
+            "complete_support",
+            *_WIN_RATE_ORDER_COLUMNS,
+        }
         missing = sorted(required.difference(schema.names))
         if missing:
             raise ValueError(f"combined-root win-rate contribution lacks columns: {missing}")
@@ -204,7 +215,7 @@ def _load_win_rate_contribution(
         raise ArtifactContractError(
             "single-root candidate freezing requires the across_k win-rate contribution"
         )
-    required = {"strategy", "equal_k_score", "complete_support"}
+    required = {"strategy", "equal_k_score", "complete_support", *_WIN_RATE_ORDER_COLUMNS}
     missing = sorted(required.difference(schema.names))
     if missing:
         raise ValueError(f"single-root win-rate contribution lacks columns: {missing}")
@@ -249,6 +260,7 @@ def _load_trueskill_contribution(path: Path, roots: tuple[int, ...]) -> _RankedC
         label="TrueSkill",
         sidecar=sidecar,
         declared_rank_column="candidate_contribution_rank",
+        tied_rank_column=None,
     )
 
 
@@ -444,8 +456,10 @@ def _membership_frame(
             {
                 "strategy": strategy,
                 "win_rate_rank": win_rate.ranks.get(strategy),
+                "win_rate_tied_rank": (win_rate.tied_ranks or win_rate.ranks).get(strategy),
                 "win_rate_score": win_rate.scores.get(strategy),
                 "trueskill_rank": trueskill.ranks.get(strategy),
+                "trueskill_tied_rank": (trueskill.tied_ranks or trueskill.ranks).get(strategy),
                 "trueskill_mean_percentile": trueskill.scores.get(strategy),
                 "scored_by_both_methods": strategy in win_rate.ranks
                 and strategy in trueskill.ranks,
@@ -473,7 +487,13 @@ def _membership_frame(
         frame["strategy"],
         context="candidate family strategy",
     )
-    for column in ("win_rate_rank", "trueskill_rank", "removal_round"):
+    for column in (
+        "win_rate_rank",
+        "win_rate_tied_rank",
+        "trueskill_rank",
+        "trueskill_tied_rank",
+        "removal_round",
+    ):
         frame[column] = frame[column].astype("Int64")
     return frame
 
@@ -573,6 +593,7 @@ def freeze_h2h_candidate_family(
             "trueskill": str(ts_path),
         },
         "candidate_count": len(candidates),
+        "win_rate_order_method": _WIN_RATE_ORDER_METHOD,
         "root_seeds": list(roots),
         "single_root_execution": len(roots) == 1,
         "cutoff_rounds": len(history) - 1,
@@ -610,6 +631,11 @@ def freeze_h2h_candidate_family(
         "scope": ArtifactScope.H2H_2P,
         "source_scope": win_rate.sidecar.scope,
         "operation": "candidate_family_freeze",
+        "method_contract": {
+            "kind": "operation",
+            "procedure": "candidate_family_freeze",
+            "parameters": {"win_rate_order_method": _WIN_RATE_ORDER_METHOD},
+        },
         "weighted_quantity": "candidate_membership",
         "support_count_role": "canonical_source_rank",
         "uncertainty_method": "not_applicable",

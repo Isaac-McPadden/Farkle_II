@@ -126,6 +126,8 @@ def _publish_scores(
             for index, strategy in enumerate(strategies)
         ]
     )
+    ordered = score_frame.sort_values(["across_k_score", "strategy"], ascending=[False, True])
+    score_frame["score_order_position"] = pd.Series(range(1, len(ordered) + 1), index=ordered.index)
     if pd.api.types.is_integer_dtype(score_frame["strategy"]):
         score_frame["strategy"] = score_frame["strategy"].astype("Int32")
     score_path = cfg.root_combined_performance_across_k_path()
