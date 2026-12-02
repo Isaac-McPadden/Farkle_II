@@ -34,9 +34,19 @@ def common_strategy_roster(stages: Iterable[StageIdentity]) -> str | None:
     return next(iter(identities), None)
 
 
-def require_common_strategy_roster(cfg: AppConfig, paths: Iterable[Path]) -> None:
+def require_common_strategy_roster(
+    cfg: AppConfig, paths: Iterable[Path], *, check_producers: bool = False
+) -> None:
     """Compare population inputs before combining IDs or reusing a completed reduction."""
-    stages = [load_authenticated_sidecar(path).stage_identity for path in paths]
+    sources = [load_authenticated_sidecar(path) for path in paths]
+    if check_producers:
+        from farkle.utils.authenticated_contract import producer_code_identity
+        from farkle.utils.release_identity import scientific_artifact_binding
+
+        code = producer_code_identity(cfg)
+        for source in sources:
+            scientific_artifact_binding(source, code)
+    stages = [source.stage_identity for source in sources]
     roster = common_strategy_roster(stages)
     if roster is None and not cfg.strategy_manifest_root_path().exists():
         return

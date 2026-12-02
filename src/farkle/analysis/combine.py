@@ -529,7 +529,8 @@ def run(cfg: AppConfig, *, force: bool = False) -> None:
     sources = _resolve_sources(cfg)
     player_counts = tuple(source.k for source in sources)
     source_paths = [source.parquet.artifact_path for source in sources]
-    require_common_strategy_roster(cfg, source_paths)
+    # Reject incompatible inputs before partition recovery can move old outputs.
+    require_common_strategy_roster(cfg, source_paths, check_producers=True)
     units = _units(cfg, sources)
     outputs = [cfg.combine_stage_dir / unit.relative_output for unit in units]
     manifest = cfg.combined_manifest_path()
