@@ -267,18 +267,18 @@ def test_validation_retries_transient_sidecar_and_artifact_reads(
         sidecar=_metadata(artifact),
     )
     metadata_path = sidecar_path(artifact)
-    real_read_text = Path.read_text
+    real_read_bytes = Path.read_bytes
     real_sha256_file = contract_module.sha256_file
     sidecar_attempts = 0
     artifact_attempts = 0
     delays: list[float] = []
 
-    def transient_read_text(path: Path, *args: object, **kwargs: object) -> str:
+    def transient_read_bytes(path: Path) -> bytes:
         nonlocal sidecar_attempts
         if path == metadata_path and sidecar_attempts < 2:
             sidecar_attempts += 1
             raise PermissionError("simulated synchronized-storage read lock")
-        return real_read_text(path, *args, **kwargs)  # type: ignore[arg-type]
+        return real_read_bytes(path)
 
     def transient_sha256_file(path: Path | str) -> str:
         nonlocal artifact_attempts
@@ -287,7 +287,7 @@ def test_validation_retries_transient_sidecar_and_artifact_reads(
             raise PermissionError("simulated network-filesystem read lock")
         return real_sha256_file(path)
 
-    monkeypatch.setattr(Path, "read_text", transient_read_text)
+    monkeypatch.setattr(Path, "read_bytes", transient_read_bytes)
     monkeypatch.setattr(contract_module, "sha256_file", transient_sha256_file)
     monkeypatch.setattr(contract_module.time, "sleep", delays.append)
 
@@ -308,18 +308,18 @@ def test_validation_retries_a_temporarily_incomplete_sidecar_view(
         sidecar=_metadata(artifact),
     )
     metadata_path = sidecar_path(artifact)
-    real_read_text = Path.read_text
+    real_read_bytes = Path.read_bytes
     incomplete_views = 0
     delays: list[float] = []
 
-    def transient_read_text(path: Path, *args: object, **kwargs: object) -> str:
+    def transient_read_bytes(path: Path) -> bytes:
         nonlocal incomplete_views
         if path == metadata_path and incomplete_views < 2:
             incomplete_views += 1
-            return '{"artifact_name":'
-        return real_read_text(path, *args, **kwargs)  # type: ignore[arg-type]
+            return b'{"artifact_name":'
+        return real_read_bytes(path)
 
-    monkeypatch.setattr(Path, "read_text", transient_read_text)
+    monkeypatch.setattr(Path, "read_bytes", transient_read_bytes)
     monkeypatch.setattr(contract_module.time, "sleep", delays.append)
 
     validate_artifact_sidecar(artifact)

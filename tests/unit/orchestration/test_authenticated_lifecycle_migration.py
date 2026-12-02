@@ -293,7 +293,7 @@ def test_warm_completion_reopens_live_namespace(tmp_path: Path, mutation: str) -
         assert check() is CompletionState.COMPLETE_STALE
 
 
-def test_pair_public_config_and_context_round_trip_bind_parent_and_stage_hashes(
+def test_pair_context_binds_parents_and_completion_tracks_scoped_science(
     tmp_path: Path,
 ) -> None:
     roots = (
@@ -331,18 +331,20 @@ def test_pair_public_config_and_context_round_trip_bind_parent_and_stage_hashes(
     assert stamp["state"] == CompletionState.COMPLETE_VALID.value
     assert stamp["outputs"]
 
+    original_lineage = pair.config._run_lineage_sha256
     configure_run_lineage(
         pair,
         code_identity=_code(),
         parent_lifecycle_roots=(parents[0], "4" * 64),
     )
+    assert pair.config._run_lineage_sha256 != original_lineage
+    # A new parent lifecycle alone leaves an unchanged, scoped publication reusable.
     assert (
-        resolve_stage_state(
-            done,
-            [],
-            [output],
-            cfg=pair.config,
-            stage="root_stability",
-        )
+        resolve_stage_state(done, [], [output], cfg=pair.config, stage="root_stability")
+        is CompletionState.COMPLETE_VALID
+    )
+    pair.config.robustness.delta_seed_stability *= 2
+    assert (
+        resolve_stage_state(done, [], [output], cfg=pair.config, stage="root_stability")
         is CompletionState.COMPLETE_STALE
     )

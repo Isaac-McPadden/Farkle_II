@@ -72,7 +72,7 @@ def _metric_row(k: int, batch: int, strategy: int, wins: int, exposures: int) ->
     return row
 
 
-def _write_batch_metrics(cfg: AppConfig, k: int, rows: list[dict]) -> None:
+def _write_batch_metrics(cfg: AppConfig, k: int, rows: list[dict[str, object]]) -> None:
     path = cfg.metrics_all_player_batch_path(k)
     table = pa.Table.from_pylist(rows, schema=all_player_batch_schema())
     sidecar = make_artifact_sidecar(
@@ -90,21 +90,28 @@ def _write_batch_metrics(cfg: AppConfig, k: int, rows: list[dict]) -> None:
     write_parquet_artifact_atomic(table, path, sidecar=sidecar)
 
 
-def _write_inputs(cfg: AppConfig) -> None:
+def _input_rows(k: int) -> list[dict[str, object]]:
     values = {
         2: {1: (60, 80), 2: (45, 35)},
         4: {1: (30, 40), 2: (20, 20)},
         12: {1: (13, 14), 2: (8, 9)},
     }
-    for k, strategies in values.items():
-        rows = [
-            _metric_row(k, batch, strategy, strategies[strategy][batch], 100)
-            for batch in (0, 1)
-            for strategy in (1, 2)
-        ]
-        if k == 2:
-            rows.append(_metric_row(k, 0, 3, 50, 100))
-            rows.append(_metric_row(k, 1, 3, 0, 0))
+    rows = [
+        _metric_row(k, batch, strategy, values[k][strategy][batch], 100)
+        for batch in (0, 1)
+        for strategy in (1, 2)
+    ]
+    if k == 2:
+        rows.extend((_metric_row(k, 0, 3, 50, 100), _metric_row(k, 1, 3, 0, 0)))
+    return rows
+
+
+def _write_inputs(
+    cfg: AppConfig, *, replacements: dict[int, list[dict[str, object]]] | None = None
+) -> None:
+    replacements = replacements or {}
+    for k in cfg.sim.n_players_list:
+        rows = replacements[k] if k in replacements else _input_rows(k)
         _write_batch_metrics(cfg, k, rows)
 
 
@@ -183,13 +190,12 @@ def test_canonical_performance_estimators_and_support_contract(tmp_path: Path) -
 
 def test_player_count_boundary_log_odds_are_unavailable(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
-    _write_inputs(cfg)
     rows = [
         _metric_row(2, batch, strategy, wins, 100)
         for batch in (0, 1)
         for strategy, wins in ((1, 100), (2, 40))
     ]
-    _write_batch_metrics(cfg, 2, rows)
+    _write_inputs(cfg, replacements={2: rows})
 
     artifacts = build_canonical_performance(cfg)
     diagnostics = pq.read_table(artifacts.player_count_effects).to_pandas()
@@ -223,29 +229,31 @@ def test_joint_batch_resampling_is_coordinate_deterministic(tmp_path: Path) -> N
 def test_declared_zero_exposure_batch_is_excluded_without_changing_estimate(
     tmp_path: Path,
 ) -> None:
-    cfg = _cfg(tmp_path)
-    cfg.screening.controls = []
-    _write_inputs(cfg)
-    baseline = build_canonical_performance(cfg)
+    baseline_cfg = _cfg(tmp_path / "baseline")
+    baseline_cfg.screening.controls = []
+    _write_inputs(baseline_cfg)
+    baseline = build_canonical_performance(baseline_cfg)
     baseline_k4 = pq.read_table(baseline.by_k[1]).to_pandas().set_index("strategy")
 
-    path = cfg.metrics_all_player_batch_path(4)
-    rows = pq.read_table(path).to_pylist()
+    cfg = _cfg(tmp_path / "declared_zero")
+    cfg.screening.controls = []
+    rows = _input_rows(4)
     rows.extend(_metric_row(4, 2, strategy, 0, 0) for strategy in (1, 2))
-    _write_batch_metrics(cfg, 4, rows)
-    updated = build_canonical_performance(cfg, force=True)
+    _write_inputs(cfg, replacements={4: rows})
+    updated = build_canonical_performance(cfg)
     updated_k4 = pq.read_table(updated.by_k[1]).to_pandas().set_index("strategy")
 
     for strategy in (1, 2):
         assert updated_k4.loc[strategy, "win_rate"] == pytest.approx(
             baseline_k4.loc[strategy, "win_rate"]
         )
-        assert updated_k4.loc[strategy, "batch_mcse"] == pytest.approx(
-            baseline_k4.loc[strategy, "batch_mcse"]
-        )
         assert updated_k4.loc[strategy, "raw_declared_batches"] == 3
         assert updated_k4.loc[strategy, "raw_batches"] == 2
         assert updated_k4.loc[strategy, "excluded_zero_exposure_batch_cells"] == 1
+
+    assert updated_k4.loc[1, "batch_mcse"] == pytest.approx(baseline_k4.loc[1, "batch_mcse"])
+    assert pd.isna(baseline_k4.loc[2, "batch_mcse"])
+    assert pd.isna(updated_k4.loc[2, "batch_mcse"])
 
 
 def test_partial_zero_exposure_cell_is_recorded_and_joint_vector_is_excluded(
@@ -253,9 +261,7 @@ def test_partial_zero_exposure_cell_is_recorded_and_joint_vector_is_excluded(
 ) -> None:
     cfg = _cfg(tmp_path)
     cfg.screening.controls = []
-    _write_inputs(cfg)
-    path = cfg.metrics_all_player_batch_path(4)
-    rows = pq.read_table(path).to_pylist()
+    rows = _input_rows(4)
     replacement = _metric_row(4, 1, 2, 0, 0)
     rows = [
         replacement if row["deterministic_batch_id"] == 1 and row["strategy"] == 2 else row
@@ -267,7 +273,7 @@ def test_partial_zero_exposure_cell_is_recorded_and_joint_vector_is_excluded(
             _metric_row(4, 2, 2, 25, 100),
         ]
     )
-    _write_batch_metrics(cfg, 4, rows)
+    _write_inputs(cfg, replacements={4: rows})
 
     artifacts = build_canonical_performance(cfg)
     k4 = pq.read_table(artifacts.by_k[1]).to_pandas().set_index("strategy")
@@ -282,14 +288,12 @@ def test_missing_strategy_batch_cell_fails_instead_of_becoming_implicit_zero(
     tmp_path: Path,
 ) -> None:
     cfg = _cfg(tmp_path)
-    _write_inputs(cfg)
-    path = cfg.metrics_all_player_batch_path(4)
     rows = [
         row
-        for row in pq.read_table(path).to_pylist()
+        for row in _input_rows(4)
         if not (row["deterministic_batch_id"] == 1 and row["strategy"] == 2)
     ]
-    _write_batch_metrics(cfg, 4, rows)
+    _write_inputs(cfg, replacements={4: rows})
 
     with pytest.raises(ValueError, match="missing declared rectangular strategy/batch cells"):
         build_canonical_performance(cfg)
