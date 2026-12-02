@@ -154,7 +154,11 @@ def _run_fixture(folder: Path, invocation: str, producer_state: str) -> None:
             assert shards
             raw_files = [file for shard in shards for file in (shard, sidecar_path(shard))]
             raw_before = [(sha256_file(p), p.stat().st_mtime_ns) for p in raw_files]
-            reason = "different configured grid" if invocation == "changed_grid" else "belongs to different code"
+            reason = (
+                "different configured grid"
+                if invocation == "changed_grid"
+                else "belongs to different code"
+            )
             with pytest.raises(ArtifactMismatchError, match=reason):
                 runner.run_single_n(cfg, 2, roster)
             assert raw_before == [(sha256_file(p), p.stat().st_mtime_ns) for p in raw_files]

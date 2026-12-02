@@ -19,7 +19,12 @@ from farkle.analysis.checks import check_pre_metrics
 from farkle.analysis.release_audit import audit_sidecar_completeness
 from farkle.config import AppConfig
 from farkle.utils import source_snapshot as source_snapshot_module
-from farkle.utils.artifact_contract import sidecar_path, validate_artifact_sidecar
+from farkle.utils.artifact_contract import (
+    ArtifactContractError,
+    sidecar_path,
+    validate_artifact_sidecar,
+)
+from farkle.utils.authenticated_contract import ArtifactMismatchError
 from farkle.utils.parallel import ResourceFailureError
 from farkle.utils.schema_helpers import expected_schema_for
 
@@ -235,36 +240,37 @@ def test_interrupted_combination_resumes_only_missing_partition(
     }
 
 
-def test_changed_one_source_precisely_rewrites_one_partition(tmp_path: Path, caplog) -> None:
-    caplog.set_level("INFO")
+def test_combine_preserves_sealed_curated_inputs(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
-    _write_all_sources(cfg)
+    _, source = _write_all_sources(cfg)
     combine.run(cfg)
-    first = cfg.combined_rows_by_k(1)
-    first_bytes = first.read_bytes()
+    sealed = {path: path.read_bytes() for path in (source, sidecar_path(source))}
 
-    _write_curated(cfg, 2, [_row(2), _row(2, 9)])
-    combine.run(cfg)
+    with pytest.raises(ArtifactMismatchError, match="Immutable scientific input differs"):
+        _write_curated(cfg, 2, [_row(2), _row(2, 9)])
 
-    record = [
-        item for item in caplog.records if item.message == "Combine: partitioned dataset written"
-    ][-1]
-    assert record.reused_partitions == 1
-    assert record.written_partitions == 1
-    assert first.read_bytes() == first_bytes
-    assert pq.read_metadata(cfg.combined_rows_by_k(2)).num_rows == 2
+    assert {path: path.read_bytes() for path in sealed} == sealed
+    assert combine.verify_concat_ks(cfg)["rows"] == 2
 
 
 @pytest.mark.parametrize("mutation", ["bytes", "sidecar"])
-def test_changed_source_bytes_or_sidecar_invalidates_dataset(tmp_path: Path, mutation: str) -> None:
+def test_changed_source_bytes_or_sidecar_invalidates_dataset(
+    tmp_path: Path, mutation: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO")
     cfg = _cfg(tmp_path)
     sources = _write_all_sources(cfg)
     combine.run(cfg)
+    first = cfg.combined_rows_by_k(1)
+    untouched = {
+        path: (path.read_bytes(), path.stat().st_mtime_ns) for path in (first, sidecar_path(first))
+    }
     source = sources[1]
     if mutation == "bytes":
         with source.open("ab") as handle:
             handle.write(b"mutation")
     else:
+        # Change the exact seal bytes while retaining its valid semantic identity.
         with sidecar_path(source).open("a", encoding="utf-8") as handle:
             handle.write("\n")
 
@@ -276,28 +282,35 @@ def test_changed_source_bytes_or_sidecar_invalidates_dataset(tmp_path: Path, mut
     else:
         combine.run(cfg)
         assert combine.verify_concat_ks(cfg)["partitions"] == 2
+        record = [
+            item
+            for item in caplog.records
+            if item.message == "Combine: partitioned dataset written"
+        ][-1]
+        assert record.__dict__["reused_partitions"] == 1
+        assert record.__dict__["written_partitions"] == 1
+        assert {
+            path: (path.read_bytes(), path.stat().st_mtime_ns) for path in untouched
+        } == untouched
 
 
-def test_complete_repository_code_identity_change_invalidates_all_partitions(
-    tmp_path: Path, caplog
-) -> None:
-    caplog.set_level("INFO")
+def test_unclassified_upstream_revision_is_rejected_and_preserved(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
-    _write_all_sources(cfg)
+    sources = _write_all_sources(cfg)
     combine.run(cfg)
+    published = (*sources, *combine.combined_partition_paths(cfg), cfg.combined_manifest_path())
+    done = cfg.combine_stage_dir / "combine.done.json"
+    sealed = {
+        path: (path.read_bytes(), path.stat().st_mtime_ns)
+        for path in (*published, *(sidecar_path(path) for path in published), done)
+    }
     assert cfg._code_identity is not None
-    cfg._code_identity = replace(
-        cfg._code_identity,
-        commit="b" * 40,
-    )
+    cfg._code_identity = replace(cfg._code_identity, commit="b" * 40)
 
-    combine.run(cfg)
+    with pytest.raises(ArtifactContractError, match="incompatible upstream producer science"):
+        combine.run(cfg)
 
-    record = [
-        item for item in caplog.records if item.message == "Combine: partitioned dataset written"
-    ][-1]
-    assert record.reused_partitions == 0
-    assert record.written_partitions == 2
+    assert {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in sealed} == sealed
 
 
 def test_missing_corrupt_and_reordered_partitions_are_not_complete(tmp_path: Path, caplog) -> None:
