@@ -215,6 +215,8 @@ def _config_projection(
         public["resources.stage_batch_bytes.game_stats"] = budgets.get(
             "game_stats", budgets["analysis"]
         )
+    if "resources.stage_batch_bytes.ingest" in scope:
+        public["resources.stage_batch_bytes.ingest"] = cfg.resources.stage_batch_bytes["ingest"]
     selection = {key: public[key] for key in scope}
     # The standalone analysis entry points also accept an explicit ordered root
     # list. Retain all supplied coordinates even in their default root layout.

@@ -1,3 +1,4 @@
+import json
 from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
@@ -256,6 +257,14 @@ def test_block_checkpoint_authenticates_source_snapshot_and_batch_boundaries(
     }
     assert rt._block_ckpt_matches(checkpoint, **kwargs)
     assert not rt._block_ckpt_matches(replace(checkpoint, batch_rows=101), **kwargs)
+    assert not rt._block_ckpt_matches(replace(checkpoint, batch_layout_version=1), **kwargs)
+    checkpoint_path = tmp_path / "checkpoint.json"
+    rt._save_block_ckpt(checkpoint_path, checkpoint)
+    assert rt._load_block_ckpt(checkpoint_path) == checkpoint
+    payload = json.loads(checkpoint_path.read_text())
+    del payload["batch_layout_version"]
+    checkpoint_path.write_text(json.dumps(payload))
+    assert rt._load_block_ckpt(checkpoint_path) is None
     assert not rt._block_ckpt_matches(replace(checkpoint, source_sha256="b" * 64), **kwargs)
     ratings.write_bytes(b"mutated")
     assert not rt._block_ckpt_matches(checkpoint, **kwargs)

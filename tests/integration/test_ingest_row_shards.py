@@ -17,6 +17,7 @@ from farkle.config import AppConfig, assign_config_sha
 from farkle.simulation.simulation import _play_game, simulation_rows_to_table
 from farkle.simulation.strategies import ThresholdStrategy
 from farkle.utils.artifact_contract import sidecar_path, validate_artifact_sidecar
+from farkle.utils.authenticated_contract import ArtifactMismatchError
 from farkle.utils.partitioned_stage import PartitionedUnit, PartitionOutputFacts
 from farkle.utils.random import RNG_SCHEME_VERSION, RandomPurpose
 from farkle.utils.schema_helpers import raw_simulation_schema_for
@@ -139,6 +140,15 @@ def test_ingest_resolves_simulation_snapshot_once_per_invocation(
     assert calls == [2]
     assert len(output_validations) == 1
     assert cfg.ingested_rows_raw(2).read_bytes() == stable
+
+    output = cfg.ingested_rows_raw(2)
+    seal = sidecar_path(output)
+    saved_seal = seal.read_bytes()
+    cfg.ingest.batch_rows = max(1, cfg.ingest.batch_rows // 2)
+    with pytest.raises(ArtifactMismatchError, match="Immutable scientific input differs"):
+        ingest.run(cfg)
+    assert output.read_bytes() == stable
+    assert seal.read_bytes() == saved_seal
 
 
 def test_ingest_rejects_retired_winner_field_in_new_row_shard(tmp_path: Path) -> None:

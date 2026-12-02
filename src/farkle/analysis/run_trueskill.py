@@ -54,7 +54,7 @@ from farkle.analysis.trueskill_screening import (
     trueskill_method_contract,
 )
 from farkle.config import AppConfig, ArtifactScope, ResourcesConfig
-from farkle.utils.arrow_batches import iter_parquet_tables_by_bytes
+from farkle.utils.arrow_batches import ARROW_BATCH_LAYOUT_VERSION, iter_parquet_tables_by_bytes
 from farkle.utils.artifact_contract import (
     ArtifactContractError,
     ArtifactSidecar,
@@ -499,6 +499,7 @@ class _BlockCkpt:
     strategy_performed_updates: dict[str, int] = field(default_factory=dict)
     batch_bytes: int = 0
     batch_rows: int = 0
+    batch_layout_version: int = ARROW_BATCH_LAYOUT_VERSION
     source_sha256: str = ""
     source_sidecar_sha256: str | None = None
     ratings_sha256: str = ""
@@ -707,6 +708,7 @@ def _load_block_ckpt(path: Path) -> Optional[_BlockCkpt]:
         "strategy_performed_updates": dict,
         "batch_bytes": int,
         "batch_rows": int,
+        "batch_layout_version": int,
         "source_sha256": str,
         "ratings_sha256": str,
     }
@@ -748,6 +750,7 @@ def _load_block_ckpt(path: Path) -> Optional[_BlockCkpt]:
             strategy_performed_updates=int_dict("strategy_performed_updates"),
             batch_bytes=payload_any["batch_bytes"],
             batch_rows=payload_any["batch_rows"],
+            batch_layout_version=payload_any["batch_layout_version"],
             source_sha256=payload_any["source_sha256"],
             source_sidecar_sha256=source_sidecar_sha256,
             ratings_sha256=payload_any["ratings_sha256"],
@@ -777,6 +780,7 @@ def _block_ckpt_matches(
         and checkpoint.freshness_sha256 == freshness_sha256
         and checkpoint.batch_bytes == batch_bytes
         and checkpoint.batch_rows == batch_rows
+        and checkpoint.batch_layout_version == ARROW_BATCH_LAYOUT_VERSION
         and checkpoint.source_sha256 == source_sha256
         and checkpoint.source_sidecar_sha256 == source_sidecar_sha256
         and ratings_path.is_file()

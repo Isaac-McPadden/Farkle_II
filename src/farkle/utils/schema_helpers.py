@@ -96,6 +96,17 @@ def raw_simulation_schema_for(n_players: int) -> pa.Schema:
     return pa.schema([*_BASE_FIELDS, *seat_fields])
 
 
+def simulation_variable_row_bytes(n_players: int) -> dict[str, int]:
+    """Bounds enforced by simulation row validation before materialization."""
+    seat_bytes = len(f"P{n_players}")
+    # Offsets (including the sentinel) and a validity byte at each level.
+    return {
+        "termination_status": 9 + len("safety_limit"),
+        "winner_seat": 9 + seat_bytes,
+        "seat_ranks": 9 + n_players * (9 + seat_bytes),
+    }
+
+
 def project_seat_hot_dice(table: pa.Table, seat: int) -> pa.Table:
     """Read current or historical seat counts without upgrading historical rows."""
     names = [f"P{seat}_{field}" for field in HOT_DICE_FIELDS]

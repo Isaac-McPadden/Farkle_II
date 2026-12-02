@@ -13,8 +13,77 @@ import pytest
 
 from farkle.analysis import ingest
 from farkle.config import AppConfig
+from farkle.simulation.simulation import _play_game, simulation_rows_to_table
+from farkle.simulation.strategies import ThresholdStrategy
+from farkle.utils.artifact_contract import sha256_file
 from farkle.utils.partitioned_stage import PartitionedUnit
+from farkle.utils.random import RNG_SCHEME_VERSION, RandomPurpose
 from farkle.utils.schema_helpers import raw_simulation_schema_for
+
+
+def test_bounded_ingest_preserves_current_high_k_rows(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    cfg = AppConfig()
+    cfg.resources.stage_batch_bytes["ingest"] = 64 * 1024
+    cfg.ingest.batch_rows = 7
+    path = tmp_path / "raw.parquet"
+    players = [
+        ThresholdStrategy(score_threshold=0, dice_threshold=5, strategy_id=i) for i in range(12)
+    ]
+    row = dict(
+        _play_game(
+            123,
+            players,
+            target_score=200,
+            provenance={
+                "root_seed": 11,
+                "k": 12,
+                "shuffle_index": 0,
+                "game_index": 0,
+                "deterministic_batch_id": 0,
+                "shuffle_seed": 456,
+                "game_seed": 123,
+                "rng_scheme_version": RNG_SCHEME_VERSION,
+                "rng_purpose_namespace": int(RandomPurpose.TOURNAMENT_GAME),
+            },
+        )
+    )
+    expected = simulation_rows_to_table([{**row, "game_index": index} for index in range(113)], 12)
+    pq.write_table(expected, path, row_group_size=57)
+    shard = ingest._RowShard(
+        path, 113, 11, 12, 0, 0, 456, path.stat().st_size, sha256_file(path), "a" * 64, "b" * 64
+    )
+    snapshot = cast(Any, SimpleNamespace(n_players=12, shards=(shard,)))
+    unit = PartitionedUnit((12,), "ingested.parquet")
+    first = tmp_path / "first.parquet"
+    second = tmp_path / "second.parquet"
+    with caplog.at_level("DEBUG", logger=ingest.__name__):
+        ingest._IngestUnitWriter(cfg, (snapshot,))(unit, first)
+    ingest._IngestUnitWriter(cfg, (snapshot,))(unit, second)
+
+    assert pq.read_table(first).equals(expected)
+    assert sha256_file(first) == sha256_file(second)
+    reads = [r for r in caplog.records if r.message == "Ingest shard Arrow buffer peaks"]
+    copies = [r for r in caplog.records if r.message == "Ingest compaction copy peak"]
+    assert len(reads) == len(copies) == 1
+    read_peaks = vars(reads[0])
+    assert 0 < read_peaks["output_peak_bytes"] <= read_peaks["decoded_peak_bytes"] <= 16 * 1024
+    assert 0 < read_peaks["retained_peak_bytes"] <= 16 * 1024
+    assert read_peaks["slice_copy_peak_bytes"] == 0
+    assert 0 < vars(copies[0])["compaction_copy_peak_bytes"] <= 16 * 1024
+
+    original = path.read_bytes()
+    path.write_bytes(original[:4] + bytes([original[4] ^ 1]) + original[5:])
+    with pytest.raises(ValueError, match="bytes differ from the authenticated manifest"):
+        list(
+            ingest._iter_shards_arrow(
+                (shard,),
+                columns=tuple(expected.schema.names),
+                max_batch_bytes=16 * 1024,
+                max_batch_rows=113,
+            )
+        )
 
 
 def test_production_high_k_ingest_footer_is_admitted_without_row_loss(

@@ -182,17 +182,20 @@ completion roots rather than enumerating every concrete shard as an ad hoc input
 The lifecycle pass and snapshot parse remain separate checks, but neither is
 multiplied by writer, publisher, validator, or finalization layers.
 
-Ingest physical layout 3 coalesces adjacent Arrow batches before writing each
-by-k partition. Its pending decoded buffer uses one quarter of the configured
-ingest byte allowance, with a conservative schema-derived row limit capped by
-`ingest.row_group_size`; periodic chunk compaction bounds chunk metadata too.
-Input and compaction/writer headroom occupy the remaining allowance. Ordered
-logical rows, values and nullable/list types are preserved. This prevents a
-row group per shuffle from exhausting downstream source-footer admission.
-Ingest cache version 4 and shared `ingest_physical_layout_version` identity
-reject incompatible units. Footer admission still fails closed on actual
-outputs; [qualification history](development_history.md) records the bounded and
-production-sized physical-layout evidence without production game execution.
+Ingest physical layout 4 reserves one quarter of `resources.stage_batch_bytes.ingest`
+for each of the decoded Arrow input, unique pending backing buffers, compaction
+destination, and writer input. The logical output is independently limited to
+the same byte allowance. Workers authenticate each raw shard under file protection
+before applying B3 producer bounds to its strings and rank lists. Changed byte,
+batch-row, or row-group controls bind a different ingest identity.
+
+Projection of other variable-width Parquet inputs uses a conservative one-row
+envelope or a budgeted dictionary sizing projection. Small slices that pin large
+buffers are copied within a separate allowance. The Arrow buffer measurements
+exclude allocator padding, Parquet scratch and non-Arrow work. Worker admission
+and process-tree memory controls cover the broader worker footprint. Ordered
+rows, values and nullable/list types are preserved, and coalescing prevents one
+output row group per shuffle.
 
 Combine normalizes one canonical physical Parquet partition per k. The logical
 `concat_ks` table is the deterministic k-ordered, row-ordered scan of those

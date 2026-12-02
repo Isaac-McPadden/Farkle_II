@@ -344,6 +344,7 @@ RUNTIME_FIELDS = PROVENANCE_FIELDS | frozenset(
 # (including io.temp_dir, ingest.n_jobs and head2head.n_jobs). Neither hash is this
 # projection. Include extra leaves when an operational knob changes the computation.
 _EXTRA_CONFIG = {
+    "ingest": ("ingest.row_group_size", "ingest.batch_rows", "resources.stage_batch_bytes.ingest"),
     "metrics": ("ingest.row_group_size",),
     "game_stats": ("resources.stage_batch_bytes.game_stats",),
     "rng_diagnostics": ("sim.n_jobs", "combine.max_players"),

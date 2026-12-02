@@ -24,9 +24,11 @@ import pyarrow.parquet as pq
 from farkle.config import AppConfig, ArtifactScope, load_app_config
 from farkle.simulation.runner import simulation_is_complete
 from farkle.utils.arrow_batches import (
-    _conservative_projected_row_width,
+    ArrowBatchMemory,
     coalesce_arrow_tables,
     iter_parquet_tables_by_bytes,
+    producer_arrow_row_bytes,
+    retained_buffer_bytes,
 )
 from farkle.utils.artifact_contract import (
     ArtifactSidecar,
@@ -40,6 +42,7 @@ from farkle.utils.authenticated_contract import (
     ManifestEntry,
     ManifestRootIdentity,
     SourceArtifactIdentity,
+    _protected_publication_files,
     arrow_schema_identity,
     capture_source_artifact_unbound,
     compute_manifest_root,
@@ -69,12 +72,13 @@ from farkle.utils.schema_helpers import (
     OUTCOME_SCHEMA_VERSION,
     TOURNAMENT_METHOD_VERSION,
     raw_simulation_schema_for,
+    simulation_variable_row_bytes,
 )
 from farkle.utils.scientific_invocation import stage_action
 from farkle.utils.stage_completion import stage_done_path, stage_is_up_to_date, write_stage_done
 from farkle.utils.writer import ParquetShardWriter
 
-INGEST_PHYSICAL_LAYOUT_VERSION = 3
+INGEST_PHYSICAL_LAYOUT_VERSION = 4
 
 LOGGER = logging.getLogger(__name__)
 
@@ -281,7 +285,8 @@ def _canonical_row_shards(
             expected_sidecar_sha256=shard_sidecar_sha256,
         )
         if (
-            metadata.artifact.content_sha256 != data_sha256
+            metadata.artifact.logical_operation != "publish_simulation_row_shard"
+            or metadata.artifact.content_sha256 != data_sha256
             or metadata.artifact.byte_length != byte_length
             or metadata.artifact.arrow_schema is None
             or schema_fingerprint_sha256 != metadata.artifact.arrow_schema.fingerprint_sha256
@@ -624,65 +629,105 @@ def _iter_shards_arrow(
 
     for shard in shards:
         path = shard.path
-        parquet = pq.ParquetFile(path)
-        expected = raw_simulation_schema_for(shard.k)
-        unexpected = sorted(set(parquet.schema_arrow.names).difference(expected.names))
-        missing = sorted(set(expected.names).difference(parquet.schema_arrow.names))
-        if unexpected or missing:
-            raise ValueError(
-                f"row shard contains noncanonical columns {unexpected} and misses required columns {missing}: {path}"
-            )
-        if not parquet.schema_arrow.equals(expected, check_metadata=False):
-            raise ValueError(
-                f"row shard schema is not the exact canonical raw schema for k={shard.k}: {path}"
-            )
-        if parquet.metadata.num_rows != shard.expected_rows:
-            raise ValueError(
-                f"row manifest count mismatch for {path}: expected {shard.expected_rows}, found {parquet.metadata.num_rows}"
-            )
-        seen = bytearray((shard.expected_rows + 7) // 8)
-        decoded_peak = 0
+        # The B3 producer validates string values and list cardinality before
+        # writing. Bind those bounds to the exact bytes in the frozen manifest.
+        with _protected_publication_files([path]) as check_input:
+            if path.stat().st_size != shard.byte_length or sha256_file(path) != shard.data_sha256:
+                raise ValueError(f"row shard bytes differ from the authenticated manifest: {path}")
+            check_input()
+            with pq.ParquetFile(path) as parquet:
+                yield from _scan_shard(shard, parquet, columns, max_batch_bytes, max_batch_rows)
+            check_input()
 
-        def observe(size: int) -> None:
-            nonlocal decoded_peak
-            decoded_peak = max(decoded_peak, size)
 
-        for _group, _batch, table in iter_parquet_tables_by_bytes(
-            path,
-            columns=columns,
-            max_batch_bytes=max_batch_bytes,
-            max_batch_rows=max_batch_rows,
-            use_threads=False,
-            on_decoded_batch=observe,
-        ):
-            _validate_batch(table, shard, path)
-            indices = _numeric(table, "game_index")
-            _first_error(
-                path,
-                f"row shard game_index support must be 0..{shard.expected_rows - 1}",
-                (indices < 0) | (indices >= shard.expected_rows),
-            )
-            for index in indices:
-                byte, bit = divmod(int(index), 8)
-                if seen[byte] & (1 << bit):
-                    raise ValueError(f"row shard contains duplicate or invalid game key: {path}")
-                seen[byte] |= 1 << bit
-            yield table, path
-        if any(value != 255 for value in seen[:-1]) or (
-            shard.expected_rows % 8 and seen[-1] != (1 << (shard.expected_rows % 8)) - 1
-        ):
-            raise ValueError(
-                f"row shard game_index support must be 0..{shard.expected_rows - 1}: {path}"
-            )
-        LOGGER.debug(
-            "Ingest shard decoded",
-            extra={
-                "stage": "ingest",
-                "path": path.name,
-                "decoded_peak_bytes": decoded_peak,
-                "working_batch_bytes": max_batch_bytes,
-            },
+def _scan_shard(
+    shard: _RowShard,
+    parquet: pq.ParquetFile,
+    columns: tuple[str, ...],
+    max_batch_bytes: int,
+    max_batch_rows: int,
+):
+    path = shard.path
+    expected = raw_simulation_schema_for(shard.k)
+    observed_schema = parquet.schema_arrow
+    unexpected = sorted(set(observed_schema.names).difference(expected.names))
+    missing = sorted(set(expected.names).difference(observed_schema.names))
+    if unexpected or missing:
+        raise ValueError(
+            f"row shard contains noncanonical columns {unexpected} and misses required columns {missing}: {path}"
         )
+    if not observed_schema.equals(expected, check_metadata=False):
+        raise ValueError(
+            f"row shard schema is not the exact canonical raw schema for k={shard.k}: {path}"
+        )
+    if parquet.metadata.num_rows != shard.expected_rows:
+        raise ValueError(
+            f"row manifest count mismatch for {path}: expected {shard.expected_rows}, found {parquet.metadata.num_rows}"
+        )
+    bitmap_bytes = (shard.expected_rows + 7) // 8
+    if bitmap_bytes > max_batch_bytes:
+        raise budget_admission_error(
+            "Allocate ingest coordinate bitmap",
+            bitmap_bytes,
+            max_batch_bytes,
+            path=path,
+            setting="resources.stage_batch_bytes.ingest",
+        )
+    seen = bytearray(bitmap_bytes)
+    decoded_peak = retained_peak = output_peak = copy_peak = 0
+
+    def observe(memory: ArrowBatchMemory) -> None:
+        nonlocal decoded_peak, retained_peak, output_peak, copy_peak
+        decoded_peak = max(decoded_peak, memory.decoded_buffer_bytes)
+        retained_peak = max(retained_peak, memory.retained_bytes)
+        output_peak = max(output_peak, memory.output_bytes)
+        copy_peak = max(copy_peak, memory.copy_bytes)
+
+    for _group, _batch, table in iter_parquet_tables_by_bytes(
+        path,
+        parquet=parquet,
+        columns=columns,
+        max_batch_bytes=max_batch_bytes,
+        max_batch_rows=max_batch_rows,
+        max_decoded_bytes=max_batch_bytes,
+        max_retained_bytes=max_batch_bytes,
+        max_copy_bytes=max_batch_bytes,
+        producer_row_bytes=simulation_variable_row_bytes(shard.k),
+        setting="resources.stage_batch_bytes.ingest",
+        on_batch_memory=observe,
+    ):
+        _validate_batch(table, shard, path)
+        indices = _numeric(table, "game_index")
+        _first_error(
+            path,
+            f"row shard game_index support must be 0..{shard.expected_rows - 1}",
+            (indices < 0) | (indices >= shard.expected_rows),
+        )
+        for index in indices:
+            byte, bit = divmod(int(index), 8)
+            if seen[byte] & (1 << bit):
+                raise ValueError(f"row shard contains duplicate or invalid game key: {path}")
+            seen[byte] |= 1 << bit
+        yield table, path
+        del table, indices
+    if any(value != 255 for value in memoryview(seen)[:-1]) or (
+        shard.expected_rows % 8 and seen[-1] != (1 << (shard.expected_rows % 8)) - 1
+    ):
+        raise ValueError(
+            f"row shard game_index support must be 0..{shard.expected_rows - 1}: {path}"
+        )
+    LOGGER.debug(
+        "Ingest shard Arrow buffer peaks",
+        extra={
+            "stage": "ingest",
+            "path": path.name,
+            "decoded_peak_bytes": decoded_peak,
+            "retained_peak_bytes": retained_peak,
+            "output_peak_bytes": output_peak,
+            "slice_copy_peak_bytes": copy_peak,
+            "working_batch_bytes": max_batch_bytes,
+        },
+    )
 
 
 @dataclass(frozen=True)
@@ -697,11 +742,32 @@ class _IngestUnitWriter:
         snapshot = {source.n_players: source for source in self.sources}[n_players]
         schema = raw_simulation_schema_for(n_players)
         max_bytes = int(self.cfg.resources.stage_batch_bytes["ingest"])
-        # Reserve independent input, pending, compaction and writer allocations.
+        worker_bytes = self.cfg.resources.estimated_worker_memory_mb["ingest"] * 2**20
+        if max_bytes > worker_bytes:
+            raise budget_admission_error(
+                "Reserve ingest Arrow buffers",
+                max_bytes,
+                worker_bytes,
+                setting="resources.estimated_worker_memory_mb.ingest",
+                path=staged,
+            )
+        # Reserve four independent regions for decoded input, retained pending
+        # batches, compaction destinations, and the batch handed to the writer.
+        # Codec scratch, allocator padding, and NumPy validation are managed
+        # by the worker estimate and process-tree memory guard.
         buffer_bytes = max_bytes // 4
+        row_bytes = producer_arrow_row_bytes(schema, simulation_variable_row_bytes(n_players))
+        if row_bytes > buffer_bytes:
+            raise budget_admission_error(
+                "Admit one canonical ingest row",
+                row_bytes,
+                buffer_bytes,
+                setting="resources.stage_batch_bytes.ingest",
+                path=staged,
+            )
         row_limit = min(
             self.cfg.row_group_size,
-            max(1, buffer_bytes // _conservative_projected_row_width(schema, schema.names)),
+            buffer_bytes // row_bytes,
         )
         source_tables = (
             table
@@ -712,6 +778,12 @@ class _IngestUnitWriter:
                 max_batch_rows=min(row_limit, max(1, int(self.cfg.ingest.batch_rows))),
             )
         )
+        copy_peak = 0
+
+        def observe_copy(size: int) -> None:
+            nonlocal copy_peak
+            copy_peak = max(copy_peak, size)
+
         with ParquetShardWriter(
             out_path=str(staged),
             schema=schema,
@@ -719,19 +791,34 @@ class _IngestUnitWriter:
             row_group_size=self.cfg.row_group_size,
         ) as writer:
             for table in coalesce_arrow_tables(
-                source_tables, max_buffer_bytes=buffer_bytes, target_rows=row_limit
+                source_tables,
+                max_buffer_bytes=buffer_bytes,
+                target_rows=row_limit,
+                max_copy_bytes=buffer_bytes,
+                on_copy=observe_copy,
             ):
-                if table.nbytes > max_bytes:
+                writer_bytes = retained_buffer_bytes(table)
+                if writer_bytes > buffer_bytes:
                     raise budget_admission_error(
-                        "Buffer ingest working batch",
-                        table.nbytes,
-                        max_bytes,
+                        "Buffer ingest writer input",
+                        writer_bytes,
+                        buffer_bytes,
                         path=staged,
                         setting="resources.stage_batch_bytes.ingest",
                     )
                 writer.write_batch(table)
+                del table
         if writer.rows_written < 1:
             raise ValueError(f"ingest produced zero rows for configured k={n_players}")
+        LOGGER.debug(
+            "Ingest compaction copy peak",
+            extra={
+                "stage": "ingest",
+                "n_players": n_players,
+                "compaction_copy_peak_bytes": copy_peak,
+                "copy_allowance_bytes": buffer_bytes,
+            },
+        )
 
 
 @dataclass(frozen=True)
