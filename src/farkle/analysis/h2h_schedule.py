@@ -98,6 +98,27 @@ _H2H_WORKER_INITIALIZATION_SECONDS = 0.0
 _H2H_WORKER_INITIALIZER_REPORT_PENDING = False
 
 
+class _CompletedPairProgress:
+    """Track telemetry from authenticated or newly committed terminal blocks."""
+
+    def __init__(self, blocks_per_pair: Mapping[int, int]) -> None:
+        self.completed_pairs = 0
+        self._blocks_per_pair = blocks_per_pair
+        self._terminal_block_ids: set[str] = set()
+        self._terminal_blocks_by_pair: dict[int, int] = {}
+
+    def record_terminal(self, block: Mapping[str, Any]) -> None:
+        block_id = str(block["block_id"])
+        if block_id in self._terminal_block_ids:
+            return
+        self._terminal_block_ids.add(block_id)
+        pair_id = int(block["pair_id"])
+        terminal_count = self._terminal_blocks_by_pair.get(pair_id, 0) + 1
+        self._terminal_blocks_by_pair[pair_id] = terminal_count
+        if terminal_count == self._blocks_per_pair[pair_id]:
+            self.completed_pairs += 1
+
+
 @dataclass(frozen=True, slots=True)
 class H2HChunkPlan:
     """One deterministic attempt-prefix extension for an H2H block."""
@@ -1879,7 +1900,7 @@ def _execute_blocks(
         schedule_owner.stage_identity.code,
         capture_source_artifact_unbound(schedule_path, logical_role=_source_role(schedule_owner)),
     )
-    terminal_blocks_by_pair = dict.fromkeys(blocks_per_pair, 0)
+    pair_progress = _CompletedPairProgress(blocks_per_pair)
     for record, path in zip(records, block_paths, strict=True):
         checkpoint = _read_existing_block(path, record, resume_identity)
         if checkpoint is None:
@@ -1892,7 +1913,7 @@ def _execute_blocks(
             if str(checkpoint["completion_status"]) not in _TERMINAL_BLOCK_STATUSES:
                 pending.append(checkpoint)
             else:
-                terminal_blocks_by_pair[int(checkpoint["pair_id"])] += 1
+                pair_progress.record_terminal(checkpoint)
     completed_games_at_start = completed_games
     completed_block_count = len(records) - len(pending)
     checkpoint_interval = min(
@@ -1932,10 +1953,7 @@ def _execute_blocks(
         remaining = max(0, total_planned_games - completed_games)
         return {
             "candidate_pairs": total_pairs,
-            "completed_pairs": sum(
-                terminal_blocks_by_pair[pair_id] == blocks_per_pair[pair_id]
-                for pair_id in blocks_per_pair
-            ),
+            "completed_pairs": pair_progress.completed_pairs,
             "total_blocks": total_blocks,
             "completed_blocks": completed_block_count,
             "pending_blocks": max(0, total_blocks - completed_block_count),
@@ -2193,7 +2211,7 @@ def _execute_blocks(
                         sidecar_bytes += sidecar_path(_block_path(cfg, result)).stat().st_size
                     if str(result["completion_status"]) in _TERMINAL_BLOCK_STATUSES:
                         completed_block_count += 1
-                        terminal_blocks_by_pair[int(result["pair_id"])] += 1
+                        pair_progress.record_terminal(result)
                         checkpoint_execution_state()
                     else:
                         next_chunks.append(result)
@@ -2260,11 +2278,13 @@ def _execute_blocks(
                 with contextlib.suppress(OSError):
                     checkpoint_bytes += _block_path(cfg, result).stat().st_size
                     sidecar_bytes += sidecar_path(_block_path(cfg, result)).stat().st_size
-                update_progress(effective_workers=1, active_blocks=1)
-                if str(result["completion_status"]) in _TERMINAL_BLOCK_STATUSES:
+                terminal = str(result["completion_status"]) in _TERMINAL_BLOCK_STATUSES
+                if terminal:
                     completed_block_count += 1
-                    terminal_blocks_by_pair[int(result["pair_id"])] += 1
+                    pair_progress.record_terminal(result)
                     checkpoint_execution_state()
+                update_progress(effective_workers=1, active_blocks=1)
+                if terminal:
                     break
                 current = result
 

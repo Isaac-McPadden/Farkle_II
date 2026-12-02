@@ -67,6 +67,35 @@ def _write_frozen_family(cfg: AppConfig, strategies: tuple[int, ...] = (1, 2, 3)
     publish_fixture_family(cfg, list(strategies))
 
 
+def _recount_terminal_pairs(schedule: list[dict[str, Any]], committed: dict[str, str]) -> int:
+    pairs = {row["pair_id"] for row in schedule}
+    return sum(
+        all(
+            committed.get(str(row["block_id"])) in {"complete", "unresolved_nonviable"}
+            for row in schedule
+            if row["pair_id"] == pair
+        )
+        for pair in pairs
+    )
+
+
+def test_completed_pair_accounting_is_idempotent_for_out_of_order_terminal_blocks() -> None:
+    schedule = [
+        {"pair_id": pair, "block_id": f"{pair}/{index}"}
+        for pair, size in enumerate((2, 3, 1))
+        for index in range(size)
+    ]
+    progress = h2h_schedule_module._CompletedPairProgress({0: 2, 1: 3, 2: 1})
+    committed: dict[str, str] = {}
+    assert progress.completed_pairs == 0
+    for index in (4, 5, 4, 1, 2, 3, 1, 0, 5):
+        block = schedule[index]
+        committed[str(block["block_id"])] = "unresolved_nonviable" if index == 4 else "complete"
+        progress.record_terminal(block)
+        assert progress.completed_pairs == _recount_terminal_pairs(schedule, committed)
+    assert progress.completed_pairs == 3
+
+
 @pytest.mark.parametrize(
     ("progress", "limit", "expected_start", "expected_stop", "expected_cap"),
     [
@@ -548,6 +577,107 @@ def test_block_checkpoints_resume_without_regenerating_completed_work(tmp_path: 
     )
 
 
+def test_pair_progress_recounts_authenticated_resume_and_terminal_shortfall(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg = _cfg(tmp_path)
+    cfg.head2head.family_alpha = 0.5
+    cfg.head2head.target_power = 0.1
+    cfg.head2head.practical_delta = 0.2
+    _write_frozen_family(cfg)
+    plan_oracle(cfg)
+    schedule_path = cfg.h2h_block_manifest_path()
+    schedule = pq.read_table(schedule_path).to_pylist()
+    frozen = schedule_path.read_bytes(), cfg.h2h_power_plan_path().read_bytes()
+    committed: dict[str, str] = {}
+    counts: list[int] = []
+    retry_block: str | None = None
+    fail_publication = True
+    written = h2h_schedule_module._write_block
+
+    def publish(current_cfg, row, **kwargs):
+        nonlocal retry_block
+        status = str(row["completion_status"])
+        block = str(row["block_id"])
+        if fail_publication and row["pair_id"] == 1 and status == "complete":
+            retry_block = block
+            raise RuntimeError("interrupted before sealing terminal block")
+        path = written(current_cfg, row, **kwargs)
+        committed[block] = status
+        return path
+
+    def run_block(block, _manifest, _chunk):
+        pair = int(block["pair_id"])
+        attempted = int(block.get("games_attempted", 0))
+        target = int(block["n_completed_required"])
+        if pair == 0 and block["root_index"] == block["order"] == 0:
+            cap = int(block["max_attempts"])
+            return {
+                **block,
+                "games_attempted": cap,
+                "games_safety_limit": cap,
+                "games_completed": 0,
+                "wins_seat1": 0,
+                "wins_seat2": 0,
+                "completion_status": "unresolved_nonviable",
+            }
+        if fail_publication and pair == 1 and attempted == 0:
+            return {
+                **block,
+                "games_attempted": 1,
+                "games_safety_limit": 1,
+                "games_completed": 0,
+                "wins_seat1": 0,
+                "wins_seat2": 0,
+                "completion_status": CompletionState.PARTIAL_RESUMABLE.value,
+            }
+        if not fail_publication:
+            assert pair != 0
+            assert attempted == int(block["block_id"] == retry_block)
+        return {
+            **block,
+            "games_attempted": attempted + target,
+            "games_safety_limit": attempted,
+            "games_completed": target,
+            "wins_seat1": target,
+            "wins_seat2": 0,
+            "completion_status": "complete",
+        }
+
+    recorder = SupervisorHeartbeatRecorder(
+        logging.getLogger("tests.h2h.recount"), run="pair", autostart=False
+    )
+    scope = recorder.begin_scope("h2h", run="pair", stage="h2h_execute", phase="action")
+    original_update = recorder.update_scope
+
+    def check_update(*args, **kwargs):
+        progress = kwargs.get("progress")
+        if kwargs.get("phase") == "h2h_execution" and progress is not None:
+            count = _recount_terminal_pairs(schedule, committed)
+            assert progress["completed_pairs"] == count
+            counts.append(count)
+        return original_update(*args, **kwargs)
+
+    monkeypatch.setattr(h2h_schedule_module, "_write_block", publish)
+    monkeypatch.setattr(recorder, "update_scope", check_update)
+    with use_supervisor_recorder(recorder, scope):
+        with pytest.raises(RuntimeError, match="interrupted before sealing"):
+            execute_oracle(cfg, n_jobs=1, block_runner=run_block)
+        assert counts[0] == 0 and counts[-1] == 1
+        assert retry_block is not None
+        assert committed[retry_block] == CompletionState.PARTIAL_RESUMABLE.value
+        counts.clear()
+        fail_publication = False
+        result = execute_oracle(cfg, n_jobs=1, block_runner=run_block)
+
+    assert counts[0] == 1 and counts[-1] == 3
+    assert sorted(set(counts)) == [1, 2, 3]
+    assert len(result.block_paths) == len(schedule)
+    assert (schedule_path.read_bytes(), cfg.h2h_power_plan_path().read_bytes()) == frozen
+    scope.finish(status="success")
+    recorder.close()
+
+
 def test_shared_schedule_authentication_at_checkpoint_commit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -996,6 +1126,11 @@ def test_real_h2h_heartbeats_report_executor_topology_and_preserve_outcomes(
         cfg.head2head.practical_delta = 0.2
         _write_frozen_family(cfg, strategies=(1, 2))
         plan_h2h_schedule(cfg)
+        schedule = pq.read_table(cfg.h2h_block_manifest_path()).to_pylist()
+        committed: dict[str, str] = {}
+        writes = h2h_schedule_module._write_block
+        process_map = h2h_schedule_module.process_map
+        repeated_notifications = 0
         logger = logging.getLogger(f"tests.h2h.topology_{workers}")
         snapshots = []
         recorder = SupervisorHeartbeatRecorder(
@@ -1009,12 +1144,39 @@ def test_real_h2h_heartbeats_report_executor_topology_and_preserve_outcomes(
         scope = recorder.begin_scope("h2h", run="pair", stage="h2h_execute", phase="action")
         original_update = recorder.update_scope
 
-        def update_and_emit(*args, _update=original_update, _recorder=recorder, **kwargs):
+        def record_write(current_cfg, row, *, _write=writes, _committed=committed, **kwargs):
+            path = _write(current_cfg, row, **kwargs)
+            _committed[str(row["block_id"])] = str(row["completion_status"])
+            return path
+
+        def repeat_notifications(*args, progress_callback, _process_map=process_map, **kwargs):
+            def report(event):
+                nonlocal repeated_notifications
+                progress_callback(event)
+                if event["event"] == "waiting_on_futures":
+                    progress_callback(event)
+                    repeated_notifications += 1
+
+            return _process_map(*args, progress_callback=report, **kwargs)
+
+        def update_and_emit(
+            *args,
+            _update=original_update,
+            _recorder=recorder,
+            _schedule=schedule,
+            _committed=committed,
+            **kwargs,
+        ):
+            progress = kwargs.get("progress")
+            if kwargs.get("phase") == "h2h_execution" and progress is not None:
+                assert progress["completed_pairs"] == _recount_terminal_pairs(_schedule, _committed)
             updated = _update(*args, **kwargs)
             _recorder.emit_if_due(force=True)
             return updated
 
         with monkeypatch.context() as patch, caplog.at_level(logging.INFO, logger=logger.name):
+            patch.setattr(h2h_schedule_module, "_write_block", record_write)
+            patch.setattr(h2h_schedule_module, "process_map", repeat_notifications)
             patch.setattr(recorder, "update_scope", update_and_emit)
             with use_supervisor_recorder(recorder, scope):
                 artifacts = execute_h2h_schedule(cfg, oracle_game_profile=profile)
@@ -1025,6 +1187,7 @@ def test_real_h2h_heartbeats_report_executor_topology_and_preserve_outcomes(
         busy = [p for p in progress if p.get("scheduler_event") == "waiting_on_futures"]
         if workers == 2:
             assert busy
+            assert repeated_notifications > 0
             for p in busy:
                 assert p["requested_workers"] == 0
                 assert p["resolved_workers"] == p["created_workers"] == p["live_workers"] == 2
