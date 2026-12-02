@@ -17,6 +17,7 @@ from farkle.config import AppConfig, assign_config_sha
 from farkle.simulation.simulation import _play_game, simulation_rows_to_table
 from farkle.simulation.strategies import ThresholdStrategy
 from farkle.utils.artifact_contract import sidecar_path, validate_artifact_sidecar
+from farkle.utils.partitioned_stage import PartitionedUnit, PartitionOutputFacts
 from farkle.utils.random import RNG_SCHEME_VERSION, RandomPurpose
 from farkle.utils.schema_helpers import raw_simulation_schema_for
 
@@ -108,20 +109,35 @@ def test_ingest_resolves_simulation_snapshot_once_per_invocation(
     cfg = _config(tmp_path, workers=1, name="snapshot_once")
     _publish_completed_row_run(cfg)
     original = ingest._canonical_row_shards
+    validate = ingest._IngestUnitPublisher.validate
     calls: list[int] = []
+    output_validations: list[PartitionOutputFacts] = []
 
     def counted(block: Path, current: AppConfig, n_players: int):
         calls.append(n_players)
         return original(block, current, n_players)
 
+    def counted_validation(
+        publisher: ingest._IngestUnitPublisher,
+        unit: PartitionedUnit,
+        output: Path,
+        facts: PartitionOutputFacts,
+    ) -> bool:
+        output_validations.append(facts)
+        return validate(publisher, unit, output, facts)
+
     monkeypatch.setattr(ingest, "_canonical_row_shards", counted)
+    monkeypatch.setattr(ingest._IngestUnitPublisher, "validate", counted_validation)
     ingest.run(cfg)
     assert calls == [2]
+    assert len(output_validations) == 3
     stable = cfg.ingested_rows_raw(2).read_bytes()
 
     calls.clear()
+    output_validations.clear()
     ingest.run(cfg)
     assert calls == [2]
+    assert len(output_validations) == 1
     assert cfg.ingested_rows_raw(2).read_bytes() == stable
 
 

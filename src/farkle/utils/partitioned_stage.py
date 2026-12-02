@@ -7,7 +7,8 @@ import json
 import os
 import re
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import asdict, dataclass, replace
 from itertools import chain, islice
 from pathlib import Path, PurePosixPath
@@ -23,6 +24,7 @@ from farkle.utils.artifact_contract import (
     validate_artifact_sidecar,
 )
 from farkle.utils.authenticated_contract import (
+    _protected_publication_files,
     identity_sha256,
     producer_code_identity,
 )
@@ -40,6 +42,7 @@ from farkle.utils.parallel import (
     resolve_stage_parallel_policy,
     resource_failure_allows_retry,
 )
+from farkle.utils.scientific_files import ScientificDrift
 from farkle.utils.telemetry import (
     current_supervisor_recorder,
     current_supervisor_scope,
@@ -51,7 +54,28 @@ UnitCoordinate: TypeAlias = int | str
 UnitWriter: TypeAlias = Callable[["PartitionedUnit", Path], None]
 UnitSidecarFactory: TypeAlias = Callable[["PartitionedUnit", Path], ArtifactSidecar | None]
 UnitPostPublisher: TypeAlias = Callable[["PartitionedUnit", Path], None]
-UnitValidator: TypeAlias = Callable[["PartitionedUnit", Path], bool | Mapping[str, Any]]
+_ValidationResult: TypeAlias = bool | Mapping[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class PartitionOutputFacts:
+    """Byte identity measured by the executor for one validation pass."""
+
+    size_bytes: int
+    sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class PartitionOutputValidator:
+    """Validate using shared output facts and declare the auxiliary files to protect."""
+
+    validate: Callable[["PartitionedUnit", Path, PartitionOutputFacts], _ValidationResult]
+    evidence_paths: Callable[["PartitionedUnit"], Iterable[Path]]
+
+
+UnitValidator: TypeAlias = (
+    Callable[["PartitionedUnit", Path], _ValidationResult] | PartitionOutputValidator
+)
 
 
 class PartitionedStageError(RuntimeError):
@@ -257,6 +281,7 @@ def _stamp_payload(
     identity: PartitionedStageIdentity,
     output: Path,
     *,
+    facts: PartitionOutputFacts,
     unit_metadata: Mapping[str, Any],
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
@@ -273,8 +298,8 @@ def _stamp_payload(
         "unit_key": list(unit.key),
         "relative_output": unit.relative_output,
         "unit_input_identities": [list(item) for item in unit.input_identities],
-        "output_size_bytes": output.stat().st_size,
-        "output_sha256": _sha256_file(output),
+        "output_size_bytes": facts.size_bytes,
+        "output_sha256": facts.sha256,
         "unit_metadata": dict(unit_metadata),
     }
     if (
@@ -301,11 +326,16 @@ def _validated_unit_metadata(
     unit: PartitionedUnit,
     output: Path,
     validator: UnitValidator | None,
+    facts: PartitionOutputFacts | None,
 ) -> dict[str, Any] | None:
     if validator is None:
         return {}
     try:
-        result = validator(unit, output)
+        if isinstance(validator, PartitionOutputValidator):
+            assert facts is not None
+            result = validator.validate(unit, output, facts)
+        else:
+            result = validator(unit, output)
     except Exception as exc:  # noqa: BLE001 - invalid auxiliary evidence is not reusable
         classification = classify_resource_exception(exc)
         if classification is not None:
@@ -326,6 +356,92 @@ def _validated_unit_metadata(
     return normalized if isinstance(normalized, dict) else None
 
 
+@contextmanager
+def _protect_unit_output(
+    unit: PartitionedUnit,
+    output: Path,
+    validator: UnitValidator | None,
+) -> Iterator[Callable[[], None] | None]:
+    """Pin one output and its evidence for the lifetime of shared facts."""
+    adjacent = sidecar_path(output)
+    had_sidecar = adjacent.is_file()
+    paths = [output]
+    if had_sidecar:
+        paths.append(adjacent)
+    if isinstance(validator, PartitionOutputValidator):
+        paths.extend(validator.evidence_paths(unit))
+    with ExitStack() as stack:
+        try:
+            check = stack.enter_context(_protected_publication_files(paths))
+        except (OSError, ScientificDrift):
+            if isinstance(validator, PartitionOutputValidator):
+                raise
+            # Plain validators can retain independent reads on unqualified storage.
+            yield None
+            return
+
+        def check_output() -> None:
+            check()
+            if adjacent.is_file() != had_sidecar:
+                raise PartitionedStageError(f"partition sidecar inventory changed: {output}")
+
+        check_output()
+        yield check_output
+
+
+def _unit_stamp_matches(
+    unit: PartitionedUnit,
+    identity: PartitionedStageIdentity,
+    output: Path,
+    payload: Mapping[str, Any],
+    facts: PartitionOutputFacts | None,
+    unit_metadata: Mapping[str, Any],
+) -> bool:
+    produced = identity
+    if payload["unit_stamp_schema_version"] == 2:
+        from farkle.utils.authenticated_contract import load_authenticated_sidecar
+        from farkle.utils.scientific_invocation import current
+        from farkle.utils.scientific_reuse import compatible_producer
+
+        side = load_authenticated_sidecar(output)
+        if (
+            payload["unit_sidecar_sha256"] != _sha256_file(sidecar_path(output))
+            or side.artifact.content_sha256 != payload["output_sha256"]
+            or identity_sha256(asdict(side.stage_identity.code)) != payload["code_identity_sha256"]
+        ):
+            return False
+        if payload["code_identity_sha256"] != identity.code_identity_sha256:
+            pin = current()
+            if pin is None:
+                return False
+            cfg = next(iter(pin.configs.values()))
+            code = producer_code_identity(cfg)
+            if identity_sha256(
+                asdict(code)
+            ) != identity.code_identity_sha256 or not compatible_producer(
+                side.stage_identity, code
+            ):
+                return False
+            produced = replace(identity, code_identity_sha256=payload["code_identity_sha256"])
+    return (
+        payload["stage_name"] == identity.stage_name
+        and payload["stage_identity_sha256"] == produced.sha256
+        and payload["root_seed"] == identity.root_seed
+        and payload["input_identities"] == [list(item) for item in identity.input_identities]
+        and payload["statistical_config_sha256"] == identity.statistical_config_sha256
+        and payload["code_identity_sha256"] == produced.code_identity_sha256
+        and payload["output_schema_version"] == identity.schema_version
+        and payload["method_version"] == identity.method_version
+        and payload["unit_key"] == list(unit.key)
+        and payload["relative_output"] == unit.relative_output
+        and payload["unit_input_identities"] == [list(item) for item in unit.input_identities]
+        and payload["unit_metadata"] == unit_metadata
+        and payload["output_size_bytes"]
+        == (output.stat().st_size if facts is None else facts.size_bytes)
+        and payload["output_sha256"] == (_sha256_file(output) if facts is None else facts.sha256)
+    )
+
+
 def _validate_unit(
     root: Path,
     unit: PartitionedUnit,
@@ -335,65 +451,32 @@ def _validate_unit(
     validator: UnitValidator | None = None,
 ) -> dict[str, Any] | None:
     output = _output_path(root, unit, output_prefix=output_prefix)
-    stamp_path = _stamp_path(output)
-    if not output.is_file() or not stamp_path.is_file():
+    if not output.is_file() or not _stamp_path(output).is_file():
         return None
-    unit_metadata = _validated_unit_metadata(unit, output, validator)
-    if unit_metadata is None:
-        return None
+    guard = (
+        _protect_unit_output(unit, output, validator)
+        if isinstance(validator, PartitionOutputValidator)
+        else nullcontext()
+    )
     try:
-        payload = read_unit_stamp(output)
-        recorded = payload.pop("stamp_sha256")
-        version = payload["unit_stamp_schema_version"]
-        produced = identity
-        if version == 2:
-            from farkle.utils.authenticated_contract import load_authenticated_sidecar
-            from farkle.utils.scientific_invocation import current
-            from farkle.utils.scientific_reuse import compatible_producer
-
-            side = load_authenticated_sidecar(output)
-            if (
-                payload["unit_sidecar_sha256"] != _sha256_file(sidecar_path(output))
-                or side.artifact.content_sha256 != payload["output_sha256"]
+        with guard as check:
+            payload = read_unit_stamp(output)
+            facts = None
+            if check is not None:
+                size = output.stat().st_size
+                if payload["output_size_bytes"] != size:
+                    return None
+                facts = PartitionOutputFacts(size, _sha256_file(output))
+            unit_metadata = _validated_unit_metadata(unit, output, validator, facts)
+            if unit_metadata is None or not _unit_stamp_matches(
+                unit, identity, output, payload, facts, unit_metadata
             ):
                 return None
-            if identity_sha256(asdict(side.stage_identity.code)) != payload["code_identity_sha256"]:
-                return None
-            if payload["code_identity_sha256"] != identity.code_identity_sha256:
-                pin = current()
-                if pin is None:
-                    return None
-                cfg = next(iter(pin.configs.values()))
-                code = producer_code_identity(cfg)
-                if identity_sha256(
-                    asdict(code)
-                ) != identity.code_identity_sha256 or not compatible_producer(
-                    side.stage_identity, code
-                ):
-                    return None
-                produced = replace(identity, code_identity_sha256=payload["code_identity_sha256"])
-        valid = (
-            payload["stage_name"] == identity.stage_name
-            and payload["stage_identity_sha256"] == produced.sha256
-            and payload["root_seed"] == identity.root_seed
-            and payload["input_identities"] == [list(item) for item in identity.input_identities]
-            and payload["statistical_config_sha256"] == identity.statistical_config_sha256
-            and payload["code_identity_sha256"] == produced.code_identity_sha256
-            and payload["output_schema_version"] == identity.schema_version
-            and payload["method_version"] == identity.method_version
-            and payload["unit_key"] == list(unit.key)
-            and payload["relative_output"] == unit.relative_output
-            and payload["unit_input_identities"] == [list(item) for item in unit.input_identities]
-            and payload["output_size_bytes"] == output.stat().st_size
-            and payload["output_sha256"] == _sha256_file(output)
-            and payload["unit_metadata"] == unit_metadata
-        )
+            if check is not None:
+                check()
+            return payload
     except (KeyError, OSError, TypeError, ValueError, json.JSONDecodeError):
         return None
-    if not valid:
-        return None
-    payload["stamp_sha256"] = recorded
-    return payload
 
 
 def _quarantine_paths(root: Path, paths: Iterable[Path]) -> None:
@@ -459,34 +542,44 @@ def _execute_unit(task: _UnitTask) -> tuple[UnitCoordinate, ...]:
         _fsync_directory(output.parent)
         if task.post_publisher is not None:
             task.post_publisher(task.unit, output)
-        unit_metadata = _validated_unit_metadata(task.unit, output, task.validator)
-        if unit_metadata is None:
-            raise PartitionedStageError(
-                f"published unit failed output validation: {task.unit.key!r}"
+        with _protect_unit_output(task.unit, output, task.validator) as check:
+            facts = PartitionOutputFacts(output.stat().st_size, _sha256_file(output))
+            unit_metadata = _validated_unit_metadata(task.unit, output, task.validator, facts)
+            if unit_metadata is None:
+                raise PartitionedStageError(
+                    f"published unit failed output validation: {task.unit.key!r}"
+                )
+            stamp = _stamp_payload(
+                task.unit, task.identity, output, facts=facts, unit_metadata=unit_metadata
             )
-        stamp = _stamp_payload(
-            task.unit,
-            task.identity,
-            output,
-            unit_metadata=unit_metadata,
-        )
-        _write_bytes_atomic(
-            _stamp_path(output),
-            _canonical_bytes(stamp) + b"\n",
-            prefix="._partition_stamp_",
-            temp_dir=task.temp_dir,
-        )
-        if (
-            _validate_unit(
-                task.root,
-                task.unit,
-                task.identity,
-                output_prefix=task.output_prefix,
-                validator=task.validator,
+            if check is not None:
+                if not _unit_stamp_matches(
+                    task.unit, task.identity, output, stamp, facts, unit_metadata
+                ):
+                    raise PartitionedStageError(f"invalid partition stamp for {task.unit.key!r}")
+                check()
+            _write_bytes_atomic(
+                _stamp_path(output),
+                _canonical_bytes(stamp) + b"\n",
+                prefix="._partition_stamp_",
+                temp_dir=task.temp_dir,
             )
-            is None
-        ):
-            raise PartitionedStageError(f"published unit failed validation: {task.unit.key!r}")
+            if check is not None:
+                valid = read_unit_stamp(output) == stamp
+                check()
+            else:
+                valid = (
+                    _validate_unit(
+                        task.root,
+                        task.unit,
+                        task.identity,
+                        output_prefix=task.output_prefix,
+                        validator=task.validator,
+                    )
+                    is not None
+                )
+            if not valid:
+                raise PartitionedStageError(f"published unit failed validation: {task.unit.key!r}")
         return task.unit.key
     except Exception as exc:
         classification = classify_resource_exception(exc)
@@ -693,7 +786,11 @@ def run_partitioned_stage(
     enable_worker_progress: bool = False,
     temp_dir: Path | None = None,
 ) -> PartitionedStageResult:
-    """Run/reuse units and publish a final manifest only after complete validation."""
+    """Run/reuse units and publish a final manifest only after complete validation.
+
+    Plain validators inspect the output and its adjacent sidecar. Validators
+    that read other evidence declare it through PartitionOutputValidator.
+    """
 
     root = Path(root)
     normalized_prefix = PurePosixPath(output_prefix.replace("\\", "/"))
@@ -1093,6 +1190,8 @@ def run_partitioned_stage(
 
 
 __all__ = [
+    "PartitionOutputFacts",
+    "PartitionOutputValidator",
     "PartitionedStageError",
     "PartitionedStageIdentity",
     "PartitionedStageResult",

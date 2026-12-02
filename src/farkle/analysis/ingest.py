@@ -40,8 +40,10 @@ from farkle.utils.authenticated_contract import (
     ManifestEntry,
     ManifestRootIdentity,
     SourceArtifactIdentity,
+    arrow_schema_identity,
     capture_source_artifact_unbound,
     compute_manifest_root,
+    load_authenticated_sidecar,
     load_immutable_manifest_sidecar,
     validate_authenticated_artifact_metadata,
 )
@@ -55,6 +57,8 @@ from farkle.utils.parallel import (
 from farkle.utils.partitioned_stage import (
     PartitionedStageIdentity,
     PartitionedUnit,
+    PartitionOutputFacts,
+    PartitionOutputValidator,
     resolved_code_identity_sha256,
     run_partitioned_stage,
 )
@@ -793,37 +797,47 @@ class _IngestUnitPublisher:
 
         write_artifact_with_sidecar_atomic(manifest, metadata, write_manifest)
 
-    def validate(self, unit: PartitionedUnit, output: Path) -> bool:
+    def validation_paths(self, unit: PartitionedUnit) -> tuple[Path, Path]:
+        manifest = self.cfg.ingest_manifest(int(unit.key[0]))
+        return manifest, sidecar_path(manifest)
+
+    def validate(self, unit: PartitionedUnit, output: Path, facts: PartitionOutputFacts) -> bool:
         snapshot = self._source(unit)
         n_players, block = snapshot.n_players, snapshot.block
         if output != self.cfg.ingested_rows_raw(n_players):
             return False
-        if not pq.read_schema(output).equals(
-            raw_simulation_schema_for(n_players), check_metadata=False
+        loaded_output = load_authenticated_sidecar(output)
+        artifact = loaded_output.artifact
+        artifact.location.require_path(self.cfg, output)
+        if (
+            artifact.location.scope != ArtifactScope.BY_K.value
+            or artifact.logical_operation != "ingest_simulation_rows"
+            or loaded_output.method_contract.player_counts != (n_players,)
+            or artifact.byte_length != facts.size_bytes
+            or artifact.content_sha256 != facts.sha256
+            or artifact.arrow_schema is None
         ):
             return False
-        validate_artifact_sidecar(
-            output,
-            expected={
-                "scope": ArtifactScope.BY_K.value,
-                "operation": "ingest_simulation_rows",
-                "player_counts": [n_players],
-            },
-        )
+        footer = pq.read_metadata(output)
+        schema = footer.schema.to_arrow_schema()
+        if not schema.equals(raw_simulation_schema_for(n_players), check_metadata=False) or (
+            arrow_schema_identity(schema, schema_version=artifact.arrow_schema.schema_version)
+            != artifact.arrow_schema
+        ):
+            return False
         manifest = self.cfg.ingest_manifest(n_players)
         validate_artifact_sidecar(
             manifest,
             expected={"operation": "ingest_simulation_rows_stream_manifest"},
         )
         records = list(iter_manifest(manifest))
-        loaded_output = validate_authenticated_artifact_metadata(output, cfg=self.cfg)
         captured = dict(self.sidecars)[n_players]._captured_v3_inputs
         return (
             len(records) == 1
             and records[0]
             == {
                 "path": output.name,
-                "rows": int(pq.ParquetFile(output).metadata.num_rows),
+                "rows": footer.num_rows,
                 "n_players": n_players,
                 "source_block": block.name,
                 "root_seed": int(self.cfg.sim.seed),
@@ -922,7 +936,7 @@ def _run_partitioned_ingest(cfg: AppConfig) -> None:
         output_prefix=ArtifactScope.BY_K.value,
         sidecar_factory=publisher.sidecar,
         post_publisher=publisher.publish_manifest,
-        validator=publisher.validate,
+        validator=PartitionOutputValidator(publisher.validate, publisher.validation_paths),
     )
     if result.required_units != len(player_counts):
         raise RuntimeError("ingest final manifest does not cover every configured k")

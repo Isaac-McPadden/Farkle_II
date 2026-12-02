@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,11 +19,14 @@ from farkle.utils.partitioned_stage import (
     PartitionedStageError,
     PartitionedStageIdentity,
     PartitionedUnit,
+    PartitionOutputFacts,
+    PartitionOutputValidator,
     resolved_code_identity_sha256,
     run_partitioned_stage,
     validate_final_manifest,
 )
 from farkle.utils.random import RandomPurpose, coordinate_rng
+from farkle.utils.scientific_files import ScientificDrift
 from farkle.utils.telemetry import SupervisorHeartbeatRecorder, use_supervisor_recorder
 
 
@@ -459,6 +463,137 @@ def test_manifest_authenticates_validator_metadata(tmp_path: Path) -> None:
 
     assert records[1]["unit_metadata"]["coordinate"] == 0
     assert records[-2]["unit_metadata"]["coordinate"] == 11
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows share-deny handles")
+def test_stamp_uses_one_protected_output_observation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unit = PartitionedUnit((0,), "part.bin")
+    output = tmp_path / "units" / unit.relative_output
+    auxiliary = tmp_path / "inventory"
+    auxiliary.write_bytes(b"inventory")
+    real_hash = partitioned_stage_module._sha256_file
+    write_stamp = partitioned_stage_module._write_bytes_atomic
+    hashes = 0
+    observed: list[PartitionOutputFacts] = []
+
+    def hash_output(path: Path) -> str:
+        nonlocal hashes
+        if path == output:
+            hashes += 1
+        return real_hash(path)
+
+    def validate(_unit: PartitionedUnit, path: Path, facts: PartitionOutputFacts) -> bool:
+        observed.append(facts)
+        return path == output and facts.size_bytes == path.stat().st_size
+
+    def try_replacements(path: Path, content: bytes, **kwargs) -> None:
+        if path == partitioned_stage_module._stamp_path(output):
+            for protected in (output, auxiliary):
+                with pytest.raises(PermissionError), protected.open("r+b"):
+                    pytest.fail("protected file admitted a write handle")
+                replacement = protected.with_suffix(".incoming")
+                replacement.write_bytes(protected.read_bytes())
+                with pytest.raises(PermissionError):
+                    replacement.replace(protected)
+                replacement.unlink()
+        write_stamp(path, content, **kwargs)
+
+    monkeypatch.setattr(partitioned_stage_module, "_sha256_file", hash_output)
+    monkeypatch.setattr(partitioned_stage_module, "_write_bytes_atomic", try_replacements)
+    run_partitioned_stage(
+        root=tmp_path,
+        identity=_identity(),
+        unit_source=lambda: (unit,),
+        writer=_deterministic_writer,
+        validator=PartitionOutputValidator(validate, lambda _: (auxiliary,)),
+        resources=_resources(),
+        requested_workers=1,
+    )
+    assert hashes == 3
+    assert observed == [PartitionOutputFacts(output.stat().st_size, real_hash(output))] * 3
+
+
+@pytest.mark.parametrize("boundary", ["after_stamp", "after_manifest"])
+def test_fresh_manifest_pass_rejects_same_length_output_corruption(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, boundary: str
+) -> None:
+    def units():
+        return (PartitionedUnit((0,), "part-000.bin"), PartitionedUnit((1,), "part-001.bin"))
+
+    def run():
+        return run_partitioned_stage(
+            root=tmp_path,
+            identity=_identity(),
+            unit_source=units,
+            writer=_deterministic_writer,
+            resources=_resources(),
+            requested_workers=1,
+        )
+
+    output = tmp_path / "units" / "part-001.bin"
+    manifest = tmp_path / "partition_manifest.jsonl"
+    publish = partitioned_stage_module._publish_final_manifest
+    original = b""
+
+    def corrupt() -> None:
+        nonlocal original
+        original = output.read_bytes()
+        damaged = original[:-1] + b"!"
+        if boundary == "after_stamp":
+            output.write_bytes(damaged)
+        else:
+            replacement = output.with_suffix(".incoming")
+            replacement.write_bytes(damaged)
+            replacement.replace(output)
+
+    def publish_with_corruption(path: Path, **kwargs):
+        if boundary == "after_stamp":
+            corrupt()
+        result = publish(path, **kwargs)
+        if boundary == "after_manifest":
+            corrupt()
+        return result
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(partitioned_stage_module, "_publish_final_manifest", publish_with_corruption)
+        with pytest.raises(
+            PartitionedStageError, match="invalid during finalization|post-publication"
+        ):
+            run()
+    assert original and output.stat().st_size == len(original)
+    assert not manifest.exists()
+
+    repaired = run()
+    assert (repaired.reused_units, repaired.completed_units) == (1, 1)
+    assert output.read_bytes() == original
+
+
+def test_plain_validator_rechecks_stamp_when_output_cannot_be_protected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unavailable(_paths) -> None:
+        raise ScientificDrift("test storage has no protection")
+
+    calls = 0
+
+    def validate(_unit: PartitionedUnit, output: Path) -> bool:
+        nonlocal calls
+        calls += 1
+        return output.stat().st_size > 0
+
+    monkeypatch.setattr(partitioned_stage_module, "_protected_publication_files", unavailable)
+    run_partitioned_stage(
+        root=tmp_path,
+        identity=_identity(),
+        unit_source=lambda: (PartitionedUnit((0,), "part.bin"),),
+        writer=_deterministic_writer,
+        resources=_resources(),
+        requested_workers=1,
+        validator=validate,
+    )
+    assert calls == 4
 
 
 def test_resumable_identity_binds_full_dirty_code_fingerprint() -> None:
