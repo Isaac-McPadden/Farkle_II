@@ -55,6 +55,7 @@ from farkle.utils.authenticated_contract import (
     VersionIdentity,
     _classify_loaded_completion,
     _CompletionVerification,
+    _read_authenticated_sidecar_with_sha256,
     canonical_json_bytes,
     capture_source_artifact_unbound,
     classify_authenticated_lifecycle,
@@ -396,6 +397,8 @@ def exact_direct_sources(output: Path, sources: Sequence[Path]) -> bool:
 
 def _capture_inputs(
     metadata: ArtifactSidecar,
+    *,
+    shared_proposals: Mapping[Path, tuple[AuthenticatedSidecar, str]] | None = None,
 ) -> tuple[
     tuple[SourceArtifactIdentity, ...],
     tuple[ManifestRootIdentity, ...],
@@ -470,10 +473,14 @@ def _capture_inputs(
     control_paths: dict[str, Path] = {}
     if metadata._cfg is None:
         raise ArtifactContractError("authenticated source capture requires its owning config")
+    proposals = shared_proposals or {}
     for raw_path in metadata.source_artifacts:
         path = Path(raw_path)
         adjacent = sidecar_path(path)
-        if adjacent.exists():
+        proposal = proposals.get(path)
+        if proposal is not None:
+            loaded, sidecar_digest = proposal
+        elif adjacent.exists():
             payload = read_json_file_with_retry(adjacent)
             version = (
                 payload.get("artifact_contract_version") if isinstance(payload, dict) else None
@@ -507,46 +514,41 @@ def _capture_inputs(
                 )
                 manifests.append(captured_manifest)
                 manifest_paths[role] = (path, adjacent)
-            else:
-                loaded = validate_authenticated_artifact_unbound(
-                    path,
-                    validate_provenance=False,
-                )
-                expected_global = (
-                    3,
-                    2,
-                    2,
-                    2,
-                    2,
-                    2,
-                )
-                actual_global = (
-                    loaded.versions.artifact_contract_version,
-                    loaded.versions.rng_scheme_version,
-                    loaded.versions.outcome_schema_version,
-                    loaded.versions.schema_version,
-                    loaded.versions.estimand_version,
-                    loaded.versions.conditioning_version,
-                )
-                if actual_global != expected_global:
-                    raise ArtifactContractError(
-                        f"source has incompatible v3 version identity: {path}"
-                    )
-                role = _source_role(loaded)
-                captured_source = capture_source_artifact_unbound(path, logical_role=role)
-                sources.append(captured_source)
-                source_paths[role] = path
-            continue
-        if path.name.endswith(_CONTROL_SUFFIXES):
+                continue
+            loaded = validate_authenticated_artifact_unbound(path, validate_provenance=False)
+            sidecar_digest = None
+        elif path.name.endswith(_CONTROL_SUFFIXES):
             if not path.is_file():
                 raise ArtifactContractError(f"required control identity is missing: {path}")
             role = f"control:{path.name}:{len(designs):04d}"
             designs[role] = sha256_file(path)
             control_paths[role] = path
             continue
-        raise ArtifactContractError(
-            f"v3 source artifact is missing an authenticated sidecar: {path}"
-        )
+        else:
+            raise ArtifactContractError(
+                f"v3 source artifact is missing an authenticated sidecar: {path}"
+            )
+        if (
+            loaded.versions.artifact_contract_version,
+            loaded.versions.rng_scheme_version,
+            loaded.versions.outcome_schema_version,
+            loaded.versions.schema_version,
+            loaded.versions.estimand_version,
+            loaded.versions.conditioning_version,
+        ) != (3, 2, 2, 2, 2, 2):
+            raise ArtifactContractError(f"source has incompatible v3 version identity: {path}")
+        role = _source_role(loaded)
+        if sidecar_digest is None:
+            captured_source = capture_source_artifact_unbound(path, logical_role=role)
+        else:
+            captured_source = SourceArtifactIdentity(
+                logical_role=role,
+                artifact=loaded.artifact,
+                sidecar_sha256=sidecar_digest,
+                sidecar_contract_sha256=loaded.sidecar_contract_sha256,
+            )
+        sources.append(captured_source)
+        source_paths[role] = path
     sources.sort(key=lambda item: item.logical_role)
     manifests.sort(key=lambda item: item.logical_role)
     source_paths = {item.logical_role: source_paths[item.logical_role] for item in sources}
@@ -635,6 +637,7 @@ def _scientific_source_bindings(
     manifests: Sequence[ManifestRootIdentity],
     source_paths: Mapping[str, Path],
     manifest_paths: Mapping[str, tuple[Path, Path]],
+    shared_proposals: Mapping[Path, tuple[AuthenticatedSidecar, str]],
 ) -> tuple[dict[str, str], list[StageIdentity]]:
     """Propagate producer science separately from the exact v3 provenance edges."""
     from farkle.utils.scientific_reuse import compatible_producer
@@ -642,7 +645,9 @@ def _scientific_source_bindings(
     bindings: dict[str, str] = {}
     upstream_stages: list[StageIdentity] = []
     for source in sources:
-        metadata = load_authenticated_sidecar(source_paths[source.logical_role])
+        path = source_paths[source.logical_role]
+        proposal = shared_proposals.get(path)
+        metadata = load_authenticated_sidecar(path) if proposal is None else proposal[0]
         if metadata.sidecar_contract_sha256 != source.sidecar_contract_sha256:
             raise ArtifactContractError(
                 f"scientific input changed during capture: {source.logical_role}"
@@ -704,12 +709,13 @@ def _bind_publication_science(
     manifest_paths: Mapping[str, tuple[Path, Path]],
     *,
     path: Path | None = None,
+    shared_proposals: Mapping[Path, tuple[AuthenticatedSidecar, str]] | None = None,
 ) -> None:
     from farkle.utils.scientific_reuse import common_strategy_roster, publication_closure
 
     components = cfg.stage_config_sha(stage)
     bindings, upstream = _scientific_source_bindings(
-        code, sources, manifests, source_paths, manifest_paths
+        code, sources, manifests, source_paths, manifest_paths, shared_proposals or {}
     )
     roster = common_strategy_roster(upstream)
     if roster is not None:
@@ -862,6 +868,32 @@ def _json_shape(value: Any) -> Any:
     raise ArtifactContractError(f"unsupported JSON value {type(value).__name__}")
 
 
+def _shared_source_proposals(
+    cfg: AppConfig, stage_key: str, metadata: ArtifactSidecar
+) -> dict[Path, tuple[AuthenticatedSidecar, str]]:
+    """Read proposed lineage for the repeatedly published simulation and H2H inputs.
+
+    The atomic writer independently authenticates these edges under its input
+    guards before installing either canonical file.
+    """
+    if metadata._captured_v3_inputs is not None or not metadata.source_artifacts:
+        return {}
+    if stage_key == "simulation":
+        shared = {cfg.strategy_manifest_root_path().absolute()}
+        shared.update(
+            cfg.simulation_workload_plan_path(k).absolute() for k in metadata.player_counts
+        )
+    elif stage_key == "h2h_execute" and cfg.stage_layout.folder_for("h2h_power") is not None:
+        shared = {cfg.h2h_block_manifest_path().absolute()}
+    else:
+        return {}
+    return {
+        path: _read_authenticated_sidecar_with_sha256(path)
+        for path in map(Path, metadata.source_artifacts)
+        if path.absolute() in shared and sidecar_path(path).exists()
+    }
+
+
 @numerical_observation()
 def publish_staged_v3_from_metadata(
     staged_path: Path,
@@ -890,7 +922,10 @@ def publish_staged_v3_from_metadata(
     versions, method_version = _versions(cfg, stage_key=stage_key, metadata=metadata)
     method = _typed_method(cfg, metadata, method_version=method_version)
     recover_interrupted_publication(final_path)
-    sources, manifests, source_paths, manifest_paths, designs, controls = _capture_inputs(metadata)
+    shared_proposals = _shared_source_proposals(cfg, stage_key, metadata)
+    sources, manifests, source_paths, manifest_paths, designs, controls = _capture_inputs(
+        metadata, shared_proposals=shared_proposals
+    )
     if cfg._run_lineage_sha256 is not None:
         designs["run_lineage_sha256"] = cfg._run_lineage_sha256
     if cfg._game_profile_sha256 is not None:
@@ -937,6 +972,7 @@ def publish_staged_v3_from_metadata(
         source_paths,
         manifest_paths,
         path=final_path,
+        shared_proposals=shared_proposals,
     )
     upstream = tuple(item.sha256 for item in sources) + tuple(item.sha256 for item in manifests)
     stage_identity = make_stage_identity(

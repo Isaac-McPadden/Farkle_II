@@ -1221,6 +1221,23 @@ def load_authenticated_sidecar(path: Path | str) -> AuthenticatedSidecar:
         raise CorruptSidecarError(f"corrupt sidecar {metadata_path}: {exc}") from exc
 
 
+def _read_authenticated_sidecar_with_sha256(path: Path) -> tuple[AuthenticatedSidecar, str]:
+    """Parse and identify the same evidence bytes with one fresh read."""
+    from farkle.utils.authentication_telemetry import record_metadata_validation
+
+    adjacent = sidecar_path(path)
+    try:
+        payload, digest = read_json_file_with_sha256(adjacent)
+        record_metadata_validation()
+        if not isinstance(payload, Mapping):
+            raise TypeError("sidecar root must be an object")
+        return _parse_sidecar(payload), digest
+    except FileNotFoundError as exc:
+        raise MissingSidecarError(f"missing sidecar for {path}") from exc
+    except Exception as exc:
+        raise CorruptSidecarError(f"corrupt sidecar {adjacent}: {exc}") from exc
+
+
 def load_immutable_manifest_sidecar(path: Path | str) -> ImmutableManifestSidecar:
     """Load and internally validate an immutable-manifest sidecar."""
 
@@ -1702,11 +1719,13 @@ def capture_source_artifact_unbound(
 ) -> SourceArtifactIdentity:
     """Capture an exact source owned by another authenticated run context."""
 
-    metadata = validate_authenticated_artifact_unbound(path, validate_provenance=False)
+    artifact_path = Path(path)
+    metadata, digest = _read_authenticated_sidecar_with_sha256(artifact_path)
+    _verify_artifact_bytes(artifact_path, metadata)
     return SourceArtifactIdentity(
         logical_role=logical_role,
         artifact=metadata.artifact,
-        sidecar_sha256=sha256_file(sidecar_path(path)),
+        sidecar_sha256=digest,
         sidecar_contract_sha256=metadata.sidecar_contract_sha256,
     )
 

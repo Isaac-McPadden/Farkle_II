@@ -19,6 +19,7 @@ from tests.helpers.artifact_sidecars import (
 
 import farkle.simulation.runner as runner
 import farkle.utils.authenticated_contract as authenticated_contract
+import farkle.utils.release_identity as release_identity
 from farkle.analysis.release_audit import audit_sidecar_completeness
 from farkle.config import AppConfig, assign_config_sha
 from farkle.simulation.strategies import ThresholdStrategy
@@ -185,12 +186,15 @@ def test_many_shard_publication_and_resume_operation_counts(
     cfg = make_authenticated_v3_config(tmp_path, name="counts", root_seed=42)
     strategy, workload, row_dir = _prepare(cfg, count)
     operations = {"data_hashes": 0, "data_writes": 0, "metadata_validations": 0}
+    shared_data_hashes = dict.fromkeys((strategy, workload), 0)
     real_hash = authenticated_contract.sha256_file
     real_install = authenticated_contract._install_once
     real_metadata = runner.validate_authenticated_artifact_metadata
 
     def counted_hash(path: Path | str, **kwargs: Any) -> str:
         candidate = Path(path)
+        if candidate in shared_data_hashes:
+            shared_data_hashes[candidate] += 1
         if candidate.parent == row_dir and candidate.name.startswith("._tmp_"):
             operations["data_hashes"] += 1
         return real_hash(path, **kwargs)
@@ -208,6 +212,7 @@ def test_many_shard_publication_and_resume_operation_counts(
         return real_metadata(path, **kwargs)
 
     monkeypatch.setattr(authenticated_contract, "sha256_file", counted_hash)
+    monkeypatch.setattr(release_identity, "sha256_file", counted_hash)
     monkeypatch.setattr(authenticated_contract, "_install_once", counted_install)
     monkeypatch.setattr(runner, "validate_authenticated_artifact_metadata", counted_metadata)
     for index in range(count):
@@ -218,6 +223,7 @@ def test_many_shard_publication_and_resume_operation_counts(
             row_dir=row_dir,
             index=index,
         )
+    assert shared_data_hashes == {strategy: count, workload: count}
     _finish(cfg, strategy, workload, row_dir, count)
     publication = dict(operations)
     assert publication == {
@@ -395,6 +401,16 @@ def test_stale_code_and_config_identity_are_rejected(tmp_path: Path) -> None:
 def test_deep_release_audit_detects_same_length_data_corruption(tmp_path: Path) -> None:
     cfg, shards, _manifest, _completion = _publish_many(tmp_path, name="deep", count=2)
     assert audit_sidecar_completeness(cfg.results_root) == []
+    strategy = cfg.strategy_manifest_root_path()
+    original = strategy.read_bytes()
+    strategy.write_bytes(original[:4] + bytes([original[4] ^ 1]) + original[5:])
+    failures = audit_sidecar_completeness(cfg.results_root)
+    assert any(
+        "incompatible sidecar" in failure and strategy.name in failure for failure in failures
+    )
+    strategy.write_bytes(original)
+    assert audit_sidecar_completeness(cfg.results_root) == []
+
     with shards[0].open("r+b") as handle:
         first = handle.read(1)
         handle.seek(0)

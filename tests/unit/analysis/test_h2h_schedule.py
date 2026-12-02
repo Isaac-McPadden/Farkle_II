@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import math
+import os
 from pathlib import Path
 from typing import Any, cast
 
@@ -25,6 +26,7 @@ from farkle.analysis.h2h_schedule import (
     plan_h2h_schedule,
 )
 from farkle.config import AppConfig, IOConfig, SimConfig
+from farkle.utils import authenticated_contract, release_identity
 from farkle.utils.artifact_contract import (
     sidecar_path,
     validate_artifact_sidecar,
@@ -544,6 +546,104 @@ def test_block_checkpoints_resume_without_regenerating_completed_work(tmp_path: 
         pq.read_table(completed.order_counts).to_pandas(),
         pq.read_table(replay.order_counts).to_pandas(),
     )
+
+
+def test_shared_schedule_authentication_at_checkpoint_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg = _cfg(tmp_path)
+    _write_frozen_family(cfg, strategies=(1, 2))
+    schedule = plan_oracle(cfg).block_manifest
+    block = pq.read_table(schedule).to_pylist()[0]
+    result = h2h_schedule_module._block_progress(
+        block,
+        games_attempted=1,
+        games_completed=1,
+        games_safety_limit=0,
+        wins_seat1=1,
+        wins_seat2=0,
+    )
+
+    def publish() -> Path:
+        return h2h_schedule_module._write_block(cfg, result, schedule_path=schedule, roots=(11, 22))
+
+    real_hash = authenticated_contract.sha256_file
+    hashes = 0
+
+    def count_hash(path: Path | str, **kwargs: Any) -> str:
+        nonlocal hashes
+        if Path(path) == schedule:
+            hashes += 1
+        return real_hash(path, **kwargs)
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(authenticated_contract, "sha256_file", count_hash)
+        scoped.setattr(release_identity, "sha256_file", count_hash)
+        checkpoint = publish()
+        assert hashes == 1
+    checkpoint_seal = sidecar_path(checkpoint)
+    saved = checkpoint.read_bytes(), checkpoint_seal.read_bytes()
+    encode = authenticated_contract.AuthenticatedSidecar.canonical_bytes
+
+    def assert_rejected_after_staging(source: Path, *, substitute: bool) -> None:
+        original = source.read_bytes()
+        # Change bytes without changing the file size or format.
+        changed = original[:4] + bytes([original[4] ^ 1]) + original[5:]
+        if source != schedule:
+            # Keep precisely the same JSON and parsed contract.
+            assert original.endswith(b"\n")
+            changed = original[:-1] + b" "
+
+        def mutate_after_staging(metadata: authenticated_contract.AuthenticatedSidecar) -> bytes:
+            evidence = encode(metadata)
+            if substitute:
+                incoming = source.with_name("incoming")
+                incoming.write_bytes(changed)
+                incoming.replace(source)
+            else:
+                source.write_bytes(changed)
+            return evidence
+
+        try:
+            with monkeypatch.context() as scoped:
+                scoped.setattr(
+                    authenticated_contract.AuthenticatedSidecar,
+                    "canonical_bytes",
+                    mutate_after_staging,
+                )
+                with pytest.raises(authenticated_contract.ArtifactMismatchError):
+                    publish()
+            assert source.read_bytes() == changed
+            assert (checkpoint.read_bytes(), checkpoint_seal.read_bytes()) == saved
+        finally:
+            source.write_bytes(original)
+
+    assert_rejected_after_staging(schedule, substitute=False)
+    assert_rejected_after_staging(sidecar_path(schedule), substitute=False)
+    assert_rejected_after_staging(schedule, substitute=True)
+    if os.name == "nt":
+        install = authenticated_contract.publish_staged_file_atomic
+        attempted_replacement = False
+
+        def try_replace_before_seal(staged: Path | str, destination: Path | str) -> None:
+            nonlocal attempted_replacement
+            if destination == checkpoint_seal:
+                for source in (schedule, sidecar_path(schedule)):
+                    incoming = source.with_name("incoming")
+                    incoming.write_bytes(source.read_bytes())
+                    with pytest.raises(PermissionError):
+                        incoming.replace(source)
+                    incoming.unlink()
+                attempted_replacement = True
+            install(staged, destination)
+
+        with monkeypatch.context() as scoped:
+            scoped.setattr(
+                authenticated_contract, "publish_staged_file_atomic", try_replace_before_seal
+            )
+            assert publish() == checkpoint
+        assert attempted_replacement
+        assert (checkpoint.read_bytes(), checkpoint_seal.read_bytes()) == saved
 
 
 def test_resume_during_replacements_starts_at_smallest_unauthenticated_attempt(
