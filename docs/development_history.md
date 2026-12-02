@@ -43,6 +43,80 @@ original experiments; disposable workspaces need not survive.
   Statistical advantage, practical dominance and pairwise equivalence are
   independent conclusions. Equivalence is not transitive.
 
+## Phase 6C-D closeout
+
+The cumulative review used `4738b8f1` as the Phase D starting point and
+traced D1 through D4 at `804d70bd`, `ce575a3e`, `6be85071`, and
+`5524d6ac`. D1 uses an early sidecar read to propose lineage. The publisher
+verifies that lineage and the exact source bytes under the commit guards for
+each publication. D2 shares a partition digest and validator result through
+the guarded stamp write. Resume, manifest construction, and manifest readback
+each authenticate afresh. D3 verifies each raw shard before applying its B3
+producer bounds. Ingest layout and batch-index checkpoint identities bind the
+changed boundaries. D4 derives telemetry from authenticated or newly sealed
+terminal blocks. Independent final block authentication and the fresh
+root/root/pair release audit retain their own authority.
+
+The [bounded D5 integration](../tests/integration/test_phase_d_performance_pipeline.py)
+passed in 134.97 seconds with one worker. It joined four authenticated raw
+shard publications, one ingest partition, and six blocks from one frozen
+H2H schedule. Each publication verified the measured roster, workload, or
+schedule digest under a fresh guard covering the source and its seal. Ingest
+used eight two-seat rows with the production B3 schema. Its logical output,
+decoded bytes, retained backing, and temporary slice copies stayed within
+their 384-byte allowances. The ordered ingested table exactly matched the
+fixture input rows and schema.
+
+An interruption after the ingest unit stamp preserved the partition,
+seal, and stamp. Hash observations during stamping, resume, final
+manifest construction, and final manifest readback used four distinct
+guards. A second interruption preserved both H2H blocks of the first
+terminal pair, including a terminal shortfall. Resume reran only the four
+pending blocks. The frozen plan and schedule and the reused files kept
+their digests and modification times. Every H2H progress payload matched a
+full recount from independently authenticated blocks. The final counts
+matched the deterministic synthetic block results in frozen order. The
+fresh byte-deep release audit remains a Phase E qualification gate.
+
+### Phase 7 performance handoff
+
+| Work | Measured operation or byte counts | Bounded timing |
+| --- | --- | --- |
+| D1 shared inputs | Three shard writes and one H2H checkpoint reduced full data hashes from 21 to 7, read opens from 91 to 28, and application reads from 574,269 to 175,582 bytes. The byte total includes sidecars and schema reads. | The witness measured reads and operations. |
+| D2 partition verification | One 256 KiB serial unit went from four full hashes and four validator calls to three each. Output reads fell from 2,097,152 to 1,572,864 bytes. One ingest partition went from 11 to 6 output hashes, from 16 to 7 footer reads, and from 377,001 to 181,519 output bytes read. | Paired medians were 0.131 to 0.132 s for the small serial unit, 0.502 to 0.491 s for an 8 MiB unit, and 8.89 to 9.28 s for ingest. |
+| D3 Arrow bounds | The 4,096-byte witness emitted 3,004 logical bytes in both layouts. Decoded payload fell from 192,256 to 3,004 bytes, unique retained backing from 192,260 to 3,008 bytes, and observed Arrow pool peak from 196,224 to 9,536 bytes. A separate detached slice copied 256 bytes. | On 12,000 B3 rows at 12 seats, paired median ingest time was 0.340 to 0.357 s at a 32 MiB budget and 6.14 to 6.96 s at 256 KiB. |
+| D4 H2H telemetry | At 4,096 pairs and 2,000 payloads, the pair census fell from 8,192,000 checks to zero. Each payload reads a scalar. The process retains one ID per observed terminal block to deduplicate updates. | Payload construction took 708.3 to 4.6 ms over the same 2,000 updates. This interval covers telemetry construction. |
+
+At the default 32 MiB ingest setting, the B3 fixture peaked at 1.37 MB of
+decoded backing and 5.45 MB of compaction copies. Its observed ingest Arrow
+pool peak rose from 12.45 to 13.40 MB. The four 8 MiB buffer allowances cover
+decoded input, pending backing, compaction, and writer input. Allocator
+padding, codec scratch, NumPy work, and process-tree RSS need their own
+capacity measurements. The fixture timings show mixed throughput effects.
+
+The Phase 6A production projections used 68,800 shards and an upper envelope
+of 11,175 pairs times 44,700 block updates. For one publication per shard,
+the fixture rates imply 206,400 before and 68,800 after roster hashes in
+publication. The old H2H census envelope was about 500 million pair checks.
+Phase 7 still needs representative process-tree memory and commit headroom,
+physical I/O and storage growth, end-to-end wall time, cold worker and
+numerical-build verification cost, and warm authentication cost.
+
+### Phase E carryover
+
+Two [combine tests](../tests/unit/analysis/test_combine.py) failed in D2 and
+also at the clean D1 baseline `804d70bd`.
+
+- `test_changed_one_source_precisely_rewrites_one_partition` tries to
+  overwrite a sealed curated input. Publication correctly rejects the change
+  before the intended selective-partition check.
+- `test_complete_repository_code_identity_change_invalidates_all_partitions`
+  changes the producer identity while using the old curated artifacts.
+  Publication correctly rejects the incompatible upstream scientific identity.
+
+Phase E owns aligning those fixtures with authenticated producer and sealed
+input behavior, then running the integrated qualification gates.
+
 ## Phase 6C-C closeout
 
 The statistical review compared `2083b48a`, `bc017b6d`, `d14fb9e8`, and
