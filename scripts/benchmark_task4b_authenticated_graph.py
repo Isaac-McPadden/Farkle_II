@@ -15,7 +15,11 @@ from typing import Any, Iterable, Sequence
 import psutil
 import pyarrow as pa
 
-from farkle.analysis.release_audit import audit_sidecar_completeness
+from farkle.analysis.release_audit import (
+    AuthenticatedReleaseAuditTarget,
+    audit_authenticated_release_graphs,
+    audit_sidecar_completeness,
+)
 from farkle.analysis.stage_registry import resolve_stage_layout
 from farkle.config import AppConfig, ArtifactScope, IOConfig, SimConfig, assign_config_sha
 from farkle.orchestration.run_contexts import (
@@ -25,7 +29,6 @@ from farkle.orchestration.run_contexts import (
     write_run_context_atomic,
 )
 from farkle.orchestration.seed_utils import write_active_config
-from farkle.orchestration.two_seed_pipeline import _final_release_gate, _SeedRunStatus
 from farkle.utils.artifact_contract import make_artifact_sidecar, sha256_file
 from farkle.utils.artifacts import write_parquet_artifact_atomic
 from farkle.utils.authenticated_contract import (
@@ -281,22 +284,6 @@ def _optimized(
     code: CodeIdentity,
 ) -> tuple[dict[str, Any], dict[str, int]]:
     telemetry = AuthenticationTelemetry()
-    roots = contexts[:2]
-    pair = contexts[2]
-    root_results = {
-        int(item.context.seed): _SeedRunStatus(
-            seed=int(item.context.seed),
-            context=item.context,
-            simulation_ok=True,
-            analysis_ok=True,
-            lifecycle_sha256=item.snapshot.lifecycle_sha256,
-            stage_states=dict(item.snapshot.stage_states),
-            graph_snapshot=item.snapshot,
-            snapshot_generation=item.generation,
-        )
-        for item in roots
-        if isinstance(item.context, SeedRunContext)
-    }
     started_total = time.perf_counter()
     started = time.perf_counter()
     for item in contexts:
@@ -310,14 +297,16 @@ def _optimized(
     reuse_seconds = time.perf_counter() - started
     started = time.perf_counter()
     with use_authentication_telemetry(telemetry):
-        result = _final_release_gate(
-            root_results,
-            pair.context,  # type: ignore[arg-type]
-            code_identity=code,
-            allow_oracle_code_identity=True,
-            pair_snapshot=pair.snapshot,
-            pair_generation=pair.generation,
-            authentication_telemetry=telemetry,
+        # This benchmark owns synthetic graphs, so it calls the byte audit directly.
+        result = audit_authenticated_release_graphs(
+            (
+                AuthenticatedReleaseAuditTarget(item.context.config, item.snapshot, item.generation)
+                for item in contexts
+            ),
+            expected_code_identity=code,
+            current_code_identity=resolve_code_identity(
+                Path(__file__).resolve().parents[1], policy=CodeIdentityPolicy(code.policy)
+            ),
         )
     audit_seconds = time.perf_counter() - started
     return (
