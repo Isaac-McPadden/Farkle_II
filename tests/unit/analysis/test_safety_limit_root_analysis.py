@@ -243,7 +243,8 @@ def test_mixed_outcomes_propagate_without_fabricated_winner(tmp_path: Path) -> N
     assert by_k_2.loc[10, "chance_delta"] == pytest.approx(-0.25)
     assert by_k_2.loc[10, "win_rate_given_completion"] == pytest.approx(0.5)
     assert by_k_2.loc[10, "safety_limit_exposure_rate"] == pytest.approx(0.5)
-    assert by_k_2.loc[10, "batch_mcse"] == pytest.approx(0.0)
+    assert pd.isna(by_k_2.loc[10, "batch_mcse"])
+    assert by_k_2.loc[10, "batch_precision_status"] == "degenerate_batches"
     across = pq.read_table(performance.across_k).to_pandas().set_index("strategy")
     assert across.loc[10, "raw_attempted_exposures"] == 12
     assert across.loc[10, "raw_completed_exposures"] == 6
