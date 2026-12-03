@@ -21,11 +21,16 @@ from farkle.analysis import hgb_feat, run_hgb
 from farkle.config import AppConfig, IOConfig
 from farkle.simulation.strategies import ThresholdStrategy
 from farkle.utils.artifact_contract import (
+    ArtifactContractError,
     make_artifact_sidecar,
+    sidecar_path,
     validate_artifact_sidecar,
     write_artifact_with_sidecar_atomic,
 )
-from farkle.utils.authenticated_contract import validate_authenticated_artifact_unbound
+from farkle.utils.authenticated_contract import (
+    ArtifactMismatchError,
+    validate_authenticated_artifact_unbound,
+)
 from farkle.utils.stage_completion import stage_done_path, write_stage_done
 
 
@@ -176,7 +181,7 @@ def test_hgb_feat_runs_when_outdated(tmp_path: Path, monkeypatch: pytest.MonkeyP
     "mutation",
     ["target", "features", "parameter", "output", "code", "method", "sidecar"],
 )
-def test_hgb_authenticated_completion_recomputes_on_contract_mutation(
+def test_hgb_authenticated_completion_handles_contract_mutations(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     mutation: str,
@@ -197,6 +202,29 @@ def test_hgb_authenticated_completion_recomputes_on_contract_mutation(
     hgb_feat.run(cfg)
     assert calls == 1, "unchanged authenticated HGB work must skip"
 
+    if mutation in {"features", "code"}:
+        artifacts = [metrics, cfg.strategy_manifest_root_path(), *_hgb_outputs(cfg)]
+        evidence = [
+            *artifacts,
+            *(sidecar_path(path) for path in artifacts),
+            stage_done_path(cfg.hgb_stage_dir, "hgb"),
+        ]
+        before = {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in evidence}
+        if mutation == "features":
+            with pytest.raises(ArtifactMismatchError, match="Immutable root strategy manifest"):
+                publish_v3_strategy_manifest(
+                    cfg,
+                    (ThresholdStrategy(score_threshold=350, dice_threshold=2, strategy_id=0),),
+                )
+        else:
+            cfg._code_identity = clean_test_code_identity("f" * 40)
+            with pytest.raises(
+                ArtifactContractError, match="incompatible upstream producer science"
+            ):
+                hgb_feat.run(cfg)
+        assert {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in evidence} == before
+        return
+
     if mutation == "target":
         frame = pd.DataFrame(
             {
@@ -215,18 +243,11 @@ def test_hgb_authenticated_completion_recomputes_on_contract_mutation(
             source_scope="by_k",
             operation="aggregate_strategy_outcomes",
         )
-    elif mutation == "features":
-        publish_v3_strategy_manifest(
-            cfg,
-            (ThresholdStrategy(score_threshold=350, dice_threshold=2, strategy_id=0),),
-        )
     elif mutation == "parameter":
         cfg.hgb.max_depth += 1
     elif mutation == "output":
         with cfg.hgb_importance_path(2).open("ab") as handle:
             handle.write(b"changed")
-    elif mutation == "code":
-        cfg._code_identity = clean_test_code_identity("f" * 40)
     elif mutation == "method":
         monkeypatch.setattr(
             hgb_feat,
@@ -234,10 +255,7 @@ def test_hgb_authenticated_completion_recomputes_on_contract_mutation(
             hgb_feat.HGB_METHOD_VERSION + 1,
         )
     else:
-        sidecar_path = cfg.hgb_importance_path(2).with_name(
-            f"{cfg.hgb_importance_path(2).name}.sidecar.json"
-        )
-        sidecar_path.write_text("{}", encoding="utf-8")
+        sidecar_path(cfg.hgb_importance_path(2)).write_text("{}", encoding="utf-8")
 
     hgb_feat.run(cfg)
     assert calls == 2
