@@ -80,25 +80,17 @@ def assert_task8_guide(
     assert source == load_authenticated_sidecar(cfg.analysis_guide_json_path()).artifact
     # All paths in the consumer dictionary are explicit authenticated current-run inputs.
     assert all(Path(p).is_file() for p in dictionary)
-    # A real zero-reference-scale discrepancy is infinite. Retain its signed
-    # source value through strict JSON rather than imputing null or zero.
+    # The tiny design has cells with a nonzero observed gap and unavailable batch scale.
     discrepancy_path = cfg.root_discrepancies_path()
     actual_discrepancies = pq.read_table(discrepancy_path).to_pylist()
     represented = dictionary[str(discrepancy_path)]["examples"]
-    nonfinite_found = False
-    for example in represented:
-        matching = next(
-            row
-            for row in actual_discrepancies
-            if all(
-                example[name] == value
-                for name, value in row.items()
-                if not isinstance(value, float) or math.isfinite(value)
-            )
-        )
-        for name, value in matching.items():
-            if isinstance(value, float) and not math.isfinite(value):
-                nonfinite_found = True
-                expected = "NaN" if math.isnan(value) else "Infinity" if value > 0 else "-Infinity"
-                assert example[name] == {"published_nonfinite": expected}
-    assert nonfinite_found, "bounded raw oracle should exercise the zero-scale discrepancy"
+    assert represented and all(example in actual_discrepancies for example in represented)
+    unavailable = [
+        row for row in represented if row["joint_reference_status"] == "unavailable_standardization"
+    ]
+    assert unavailable and any(row["raw_difference"] != 0 for row in unavailable)
+    for row in unavailable:
+        assert math.isclose(row["raw_difference"], row["root_a_estimate"] - row["root_b_estimate"])
+        assert row["expected_mcse"] is None
+        assert row["standardized_discrepancy"] is None
+        assert row["exceeds_joint_reference_quantile"] is None

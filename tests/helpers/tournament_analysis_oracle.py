@@ -19,14 +19,14 @@ from tests.helpers.raw_simulation_oracle import (
 )
 
 from farkle import analysis
-from farkle.analysis import combine, hgb_feat, trueskill
+from farkle.analysis import combine
 from farkle.analysis.all_player_metrics import all_player_batch_schema
-from farkle.analysis.candidate_family import freeze_h2h_candidate_family
 from farkle.analysis.h2h_schedule import (
     H2H_METHOD_VERSION,
     execute_h2h_schedule,
 )
 from farkle.analysis.release_audit import audit_sidecar_completeness
+from farkle.analysis.stage_runner import StageRunContext, StageRunner
 from farkle.config import ArtifactScope
 from farkle.orchestration.run_contexts import (
     RootPairRunContext,
@@ -871,6 +871,29 @@ def _data_hashes(stage_dir: Path) -> dict[str, str]:
     }
 
 
+def _force_model_stages(context: SeedRunContext | RootPairRunContext) -> None:
+    # The initial products were published under StageRunner's producer pins.
+    if isinstance(context, SeedRunContext):
+        plan = analysis.build_root_stage_plan(context.config, force=True)
+        names = {"trueskill", "hgb"}
+        scope = "root"
+    else:
+        plan = analysis.build_root_pair_stage_plan(context, force=True)
+        names = {"trueskill", "candidate_freeze"}
+        scope = "root_pair"
+    StageRunner.run(
+        [item for item in plan if item.name in names],
+        StageRunContext(
+            config=context.config,
+            manifest_path=context.analysis_root / context.config.manifest_name,
+            run_label="raw_oracle_force_models",
+            run_metadata={"execution_scope": scope},
+            run_end_metadata={"execution_scope": scope},
+            continue_on_error=False,
+        ),
+    )
+
+
 def assert_model_and_family_determinism(
     contexts: tuple[SeedRunContext, SeedRunContext],
     pair_context: RootPairRunContext,
@@ -890,16 +913,14 @@ def assert_model_and_family_determinism(
     }
 
     for context in contexts:
-        trueskill.run(context.config, force=True)
-        hgb_feat.run(context.config, force=True)
+        _force_model_stages(context)
         assert (
             _data_hashes(context.config.trueskill_stage_dir)
             == root_snapshots[context.seed]["trueskill"]
         )
         assert _data_hashes(context.config.hgb_stage_dir) == root_snapshots[context.seed]["hgb"]
 
-    trueskill.run_root_pair(pair_context.config, contexts, force=True)
-    freeze_h2h_candidate_family(pair_context.config, force=True)
+    _force_model_stages(pair_context)
     assert _data_hashes(pair_context.config.stage_dir("trueskill")) == pair_snapshot["trueskill"]
     assert (
         _data_hashes(pair_context.config.stage_dir("candidate_freeze")) == pair_snapshot["family"]
