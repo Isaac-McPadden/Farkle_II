@@ -9,16 +9,14 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from tests.unit.analysis.test_h2h_inference import _publish_inputs
 
 from farkle.analysis.dominance import build_dominance_outputs
 from farkle.analysis.h2h_inference import run_h2h_inference
-from farkle.analysis.h2h_schedule import H2H_METHOD_VERSION, SCORE_TEST_ID
 from farkle.analysis.stage_registry import resolve_root_pair_stage_layout
 from farkle.config import AppConfig, ArtifactScope, IOConfig, SimConfig
 from farkle.utils.artifact_contract import make_artifact_sidecar, validate_artifact_sidecar
-from farkle.utils.artifacts import write_json_artifact_atomic, write_parquet_artifact_atomic
-from farkle.utils.random import RNG_SCHEME_VERSION, RandomPurpose
-from farkle.utils.schema_helpers import OUTCOME_SCHEMA_VERSION
+from farkle.utils.artifacts import write_parquet_artifact_atomic
 
 
 def _cfg(tmp_path: Path) -> AppConfig:
@@ -149,182 +147,6 @@ def _publish_scores(
         score_path,
         sidecar=score_sidecar,
     )
-
-
-def _publish_execution_inputs(
-    cfg: AppConfig,
-    strategies: tuple[str, ...],
-    decisions: dict[tuple[str, str], str],
-    *,
-    reverse_pairs: bool = False,
-) -> None:
-    pairs = list(combinations(strategies, 2))
-    if reverse_pairs:
-        pairs.reverse()
-    roots = cfg.sim.seed_list or [cfg.sim.seed]
-    rows: list[dict[str, object]] = []
-    games = 10_000
-    for pair_id, (strategy_a, strategy_b) in enumerate(pairs):
-        decision = decisions[tuple(sorted((strategy_a, strategy_b), key=strategies.index))]
-        favors_a = decision.endswith("_a")
-        q_ab, q_ba = (0.60, 0.40) if favors_a else (0.40, 0.60)
-        for root_index, root_seed in enumerate(roots):
-            for order, seat1_rate in ((0, q_ab), (1, q_ba)):
-                wins_seat1 = int(round(seat1_rate * games))
-                rows.append(
-                    {
-                        "family_hash": "c" * 64,
-                        "schedule_hash": "d" * 64,
-                        "block_id": f"block-{pair_id}-{root_seed}-{order}",
-                        "pair_id": pair_id,
-                        "strategy_a": strategy_a,
-                        "strategy_b": strategy_b,
-                        "root_seed": root_seed,
-                        "root_index": root_index,
-                        "order": order,
-                        "order_label": "a_b" if order == 0 else "b_a",
-                        "seat1_strategy": strategy_a if order == 0 else strategy_b,
-                        "seat2_strategy": strategy_b if order == 0 else strategy_a,
-                        "n_completed_required": games,
-                        "max_attempts": 2 * games,
-                        "games_attempted": games,
-                        "games_completed": games,
-                        "games_safety_limit": 0,
-                        "replacement_attempt_count": 0,
-                        "completion_status": "complete",
-                        "completion_game_rate": 1.0,
-                        "safety_limit_game_rate": 0.0,
-                        "wins_seat1": wins_seat1,
-                        "wins_seat2": games - wins_seat1,
-                        "wins_a": (wins_seat1 if order == 0 else games - wins_seat1),
-                        "wins_b": (games - wins_seat1 if order == 0 else wins_seat1),
-                        "rng_scheme_version": RNG_SCHEME_VERSION,
-                        "rng_purpose_namespace": int(RandomPurpose.H2H_GAME),
-                        "outcome_schema_version": OUTCOME_SCHEMA_VERSION,
-                        "h2h_method_version": H2H_METHOD_VERSION,
-                        "score_test_id": SCORE_TEST_ID,
-                    }
-                )
-    counts = pd.DataFrame(rows)
-    for column in ("strategy_a", "strategy_b", "seat1_strategy", "seat2_strategy"):
-        counts[column] = counts[column].astype("Int32")
-    counts_path = cfg.h2h_order_counts_path()
-    counts_sidecar = make_artifact_sidecar(
-        cfg,
-        counts_path,
-        producer="test",
-        scope=ArtifactScope.H2H_2P,
-        source_scope=ArtifactScope.H2H_2P,
-        operation="concatenate_root_order_blocks",
-        uncertainty_method=SCORE_TEST_ID,
-        consistency_columns=counts.columns.tolist(),
-        player_counts=[2],
-        required_player_counts=[2],
-        missing_cell_policy="fail",
-        seed_scope="both_roots_combined",
-    )
-    write_parquet_artifact_atomic(
-        pa.Table.from_pandas(counts, preserve_index=False),
-        counts_path,
-        sidecar=counts_sidecar,
-    )
-    schedule_columns = [
-        "family_hash",
-        "schedule_hash",
-        "block_id",
-        "pair_id",
-        "strategy_a",
-        "strategy_b",
-        "root_seed",
-        "root_index",
-        "order",
-        "order_label",
-        "seat1_strategy",
-        "seat2_strategy",
-        "n_completed_required",
-        "max_attempts",
-        "rng_scheme_version",
-        "rng_purpose_namespace",
-        "outcome_schema_version",
-        "h2h_method_version",
-        "score_test_id",
-    ]
-    schedule = counts[schedule_columns].copy()
-    schedule_path = cfg.h2h_block_manifest_path()
-    schedule_sidecar = make_artifact_sidecar(
-        cfg,
-        schedule_path,
-        producer="test",
-        scope=ArtifactScope.H2H_2P,
-        source_scope=ArtifactScope.H2H_2P,
-        operation="construct_pair_root_order_blocks",
-        consistency_columns=schedule.columns.tolist(),
-        player_counts=[2],
-        required_player_counts=[2],
-        missing_cell_policy="fail",
-        seed_scope="both_roots_combined",
-    )
-    write_parquet_artifact_atomic(
-        pa.Table.from_pandas(schedule, preserve_index=False),
-        schedule_path,
-        sidecar=schedule_sidecar,
-    )
-    plan = {
-        "family_hash": "c" * 64,
-        "schedule_hash": "d" * 64,
-        "planning_state": "complete_valid",
-        "root_seeds": roots,
-        "unordered_pair_count": len(pairs),
-        "total_block_count": len(rows),
-        "n_completed_required_per_root_order_block": games,
-        "max_attempts_per_root_order_block": 2 * games,
-        "max_attempt_multiplier": 2.0,
-        "min_candidate_completion_rate": 0.99,
-        "h2h_method_version": H2H_METHOD_VERSION,
-        "outcome_schema_version": OUTCOME_SCHEMA_VERSION,
-        "rng_scheme_version": RNG_SCHEME_VERSION,
-        "target_power": 0.80,
-        "worst_scenario_achieved_power": 0.81,
-    }
-    plan_path = cfg.h2h_power_plan_path()
-    plan_sidecar = make_artifact_sidecar(
-        cfg,
-        plan_path,
-        producer="test",
-        scope=ArtifactScope.H2H_2P,
-        source_scope=ArtifactScope.H2H_2P,
-        operation="score_test_power_plan",
-        consistency_columns=list(plan),
-        player_counts=[2],
-        required_player_counts=[2],
-        missing_cell_policy="fail",
-        seed_scope="both_roots_combined",
-    )
-    write_json_artifact_atomic(plan, plan_path, sidecar=plan_sidecar)
-    execution = {
-        "family_hash": plan["family_hash"],
-        "schedule_hash": plan["schedule_hash"],
-        "execution_authorization": "ready",
-        "execution_state": "complete_valid",
-        "completed_block_count": len(rows),
-        "total_block_count": len(rows),
-    }
-    state_path = cfg.h2h_execution_state_path()
-    state_sidecar = make_artifact_sidecar(
-        cfg,
-        state_path,
-        producer="test",
-        scope=ArtifactScope.H2H_2P,
-        source_scope=ArtifactScope.H2H_2P,
-        operation="h2h_execution_state",
-        uncertainty_method=SCORE_TEST_ID,
-        consistency_columns=list(execution),
-        player_counts=[2],
-        required_player_counts=[2],
-        missing_cell_policy="fail",
-        seed_scope="both_roots_combined",
-    )
-    write_json_artifact_atomic(execution, state_path, sidecar=state_sidecar)
 
 
 def _cycle_decisions(strategies: tuple[str, str, str, str]) -> dict[tuple[str, str], str]:
@@ -502,26 +324,23 @@ def test_relabeled_permuted_inference_and_dominance_are_invariant(tmp_path: Path
     first = (1, 2, 3, 4)
     renamed = (11, 12, 13, 14)
     mapping = dict(zip(first, renamed, strict=True))
-    first_decisions = _cycle_decisions(first)
-    renamed_decisions = _cycle_decisions(renamed)
-    first_scores = {strategy: 0.4 - 0.1 * index for index, strategy in enumerate(first)}
-    renamed_scores = {mapping[key]: value for key, value in first_scores.items()}
+
+    def fixture_pairs(strategies: tuple[int, ...]) -> list[tuple[str, str, int, int, int]]:
+        decisions = _cycle_decisions(strategies)
+        pairs = []
+        for a, b in combinations(strategies, 2):
+            x_ab, x_ba = (6_000, 4_000) if decisions[a, b].endswith("_a") else (4_000, 6_000)
+            pairs.append((str(a), str(b), 10_000, x_ab, x_ba))
+        return pairs
 
     first_cfg = _cfg(tmp_path / "first_e2e")
-    _publish_execution_inputs(first_cfg, first, first_decisions)
+    _publish_inputs(first_cfg, fixture_pairs(first))
     first_inference = run_h2h_inference(first_cfg)
-    _publish_scores(first_cfg, first, scores=first_scores)
     first_dominance = build_dominance_outputs(first_cfg)
 
     renamed_cfg = _cfg(tmp_path / "renamed_e2e")
-    _publish_execution_inputs(
-        renamed_cfg,
-        renamed,
-        renamed_decisions,
-        reverse_pairs=True,
-    )
+    _publish_inputs(renamed_cfg, list(reversed(fixture_pairs(renamed))))
     renamed_inference = run_h2h_inference(renamed_cfg)
-    _publish_scores(renamed_cfg, renamed, scores=renamed_scores)
     renamed_dominance = build_dominance_outputs(renamed_cfg)
 
     def mapped_decisions(
