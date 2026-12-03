@@ -1,7 +1,7 @@
 # Lifetime game-count estimate
 
-Recorded October 11, 2026. Recommended wording: **My PC has played roughly
-1.7 billion games of Farkle.**
+Updated December 3, 2026. **My PC has played roughly 1.86 billion games of
+Farkle.** The recorded estimate is **1,864,813,783** completed games.
 
 This estimates completed games represented by surviving evidence, not every
 invocation or attempted game.
@@ -66,13 +66,49 @@ are not additional games. Preserve these counts when removing disposable runs.
 | **Later subtotal** | **210,050,194** | **719,811,910** |
 
 The later subtotal is **929,862,104**. With the historical baseline, the estimate
-is **1,737,300,183**, or approximately **1.74 billion** completed games.
+recorded on October 11 was **1,737,300,183** completed games.
 
 The planning pass reported 929,950,584 later wins. A byte-identical H2H copy in
 `results_smoke_fix_seed_pair_28_29` repeated 88,480 wins already present in
 `results_seed_pair_28_29`; it is excluded here. Both aggregates have SHA-256
 `c1a8bc479876bddb89501c8a77c39ad0a33b345459d4ab24f4292c9be1943e6f`.
 No other byte-identical research aggregates were found in that comparison.
+
+## December 3, 2026 update
+
+| Run or retained evidence | Tournament wins | H2H wins |
+| --- | ---: | ---: |
+| `data/results_seed_pair_seed_pair_58_59` (October 12, root 58) | 45,391 | 0 |
+| `data/data/results_rng_fix_seed_pair_58_59` (October 14–15) | 90,763 | 295,900 |
+| `data/results_seed_pair_seed_pair_60_61` | 90,766 | 362,208 |
+| `data/results_seed_pair_seed_pair_62_63` | 90,745 | 237,060 |
+| `data/results_seed_pair_seed_pair_66_67` | 90,768 | 295,900 |
+| `data/results_monitor_30_seed_pair_68_69` | 136,139 | 237,060 |
+| `data/results_seed_pair_104_105` (interrupted, root 104 only) | 483,224 | 0 |
+| `data/results_seed_pair_106_107` | 77,812,440 | 47,228,088 |
+| Phase 6C-E raw simulation, raw analysis and raw-to-report gates (`S:/f6ce-20261202/gate-raw` and `gate-report`) | 33 | 22 |
+| Phase 6C-E Windows launcher gate (`S:/f6ce-20261202/gate-windows`) | 3,600 | 12 |
+| **Newer subtotal** | **78,843,869** | **48,656,250** |
+| `data/results_efficiency_updates_4B_fast_seed_pair_50_51` (August 19, previously uncounted, root 50 only) | 13,481 | 0 |
+| **Added to the ledger** | **78,857,350** | **48,656,250** |
+
+The newer runs add **127,500,119** wins. With the **13,481** older wins, this
+update adds **127,513,600** to the October 11 estimate.
+
+- The two October launches computed root 58 independently. The October 14
+  log starts each of its three root-58 tournaments without a checkpoint and
+  publishes the same deterministic win aggregates in the new output tree.
+- Root 104 had 189 manifest-listed row shards with 487,620 attempts and 4,396
+  safety-limit outcomes. Root 50 had 340 such shards with 13,600 attempts and
+  119 safety-limit outcomes. For both interrupted runs, the count uses the
+  winner column after checking each data and sidecar hash against its manifest.
+- The side-by-side 106/107 recovery copied the H2H aggregate byte for byte. Its
+  `recovery_evidence/recovery.json` records zero replayed games. The recovered
+  copy is already represented by the original run's 47,228,088 H2H wins.
+- The real Phase 6C-E gates each started in their own fixture directory. Warm
+  and repair launches reused the counted outputs. The structure gate uses
+  synthetic outcomes. Other development and benchmark executions remain
+  outside this update unless their wins can be traced to actual gameplay.
 
 ## Development and benchmark candidates
 
@@ -136,10 +172,12 @@ def summed_wins(path: Path, columns: list[str]) -> int:
 ```
 
 Independent files may use a four-worker executor. This pass used projected
-8,192-row batches and four workers; it loaded no game rows. Replace an existing
-execution subtotal when recounting; add a new execution only once after checking
-for copies. Keep retired subtotals when deleting sources. Do not add the entire
-surviving subtotal to this already cumulative estimate again.
+8,192-row batches and four workers. When an interrupted tournament has no
+metrics aggregate, use only manifest-listed shards with verified data and
+sidecar hashes and count non-null official winners. If the run later publishes
+its metrics aggregate, replace its partial subtotal. Add new executions once
+after checking logs and provenance for copies, resumes, and genuine reruns.
+Keep retired subtotals when deleting sources.
 
 Each official win represents one completed game. Safety-limit attempts have no
 winner and are absent from this proxy. Unrecorded tests, overwritten runs and

@@ -17,7 +17,7 @@ Start with the [README](../README.md) for installation and workflow ownership.
 | [Terminology](terminology.md) | Maintained product language |
 | [Contributor orientation](codex_context/context_prompt.md) | Source ownership, invariants and tests |
 | [Development history](development_history.md) | Decisions and retained acceptance evidence |
-| [Lifetime game estimate](game_count.md) | Roughly 1.7 billion games and counting basis |
+| [Lifetime game estimate](game_count.md) | Roughly 1.86 billion games and counting basis |
 
 `implementation/` retains frozen specifications, runtime-read recipes and
 final first-release evidence. `remediation/` retains historical machine-readable
