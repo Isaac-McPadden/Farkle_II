@@ -43,6 +43,94 @@ original experiments; disposable workspaces need not survive.
   Statistical advantage, practical dominance and pairwise equivalence are
   independent conclusions. Equivalence is not transitive.
 
+## Phase 6C-E qualification
+
+**Qualified for Phase 7 after bounded recovery.** Qualification ran on
+December 2–3, 2026, against clean producer revision `a4dc0cb6`. The final
+implementation and test revision is `6b7eeb8d`. Its two changes from the
+producer revision are oracle fixtures. Runtime code, configuration, and
+protected protocols are identical across those revisions.
+
+| Gate | Outcome and measured time |
+| --- | --- |
+| Repository preflight | Ruff, Black, Mypy, Pyright, RNG, and terminology checks passed. The ordinary suite and focused corrections account for 1,957 passes and two skips. The Windows account lacked file and directory symlink creation privileges. The junction test ran. |
+| Independent science | 79 focused cases and three additional permanent oracles passed. Exhaustive scoring checked 923 face-count patterns corresponding to 55,986 ordered rolls. The supplemental checks cover 1,554 Holm families, all 729 oriented four-node graphs, and tournament and H2H high-word RNG coordinates. |
+| Interrupted structure | Both cases passed in 3,601 seconds. The resumed result matches the uninterrupted baseline. Frozen noncompletion retains the candidate and withholds the affected claims. |
+| Raw simulation and analysis | Raw simulation passed in 172 seconds. The analysis attempt took 2,530 seconds and stopped at an oracle replay assertion. In a 445-second continuation the corrected model replay, frozen family, real H2H agreement, and authenticated graph passed. All 16 existing raw Parquets retained their hashes and modification times. |
+| Raw simulation to report | Passed after correcting the guide oracle for unavailable standardization. The first run and exact no-force replay took 3,331 seconds combined, within the 3,840-second oracle budget. Replay preserved 3,099 stable files byte-for-byte and 420 Parquet modification times. |
+| Public Windows launcher | The initial cold attempt reached the test's 3,840-second watchdog during root 22 RNG preflight. The same fixture passed cap stop, exact-plan authorization, warm replay, and missing-Markdown recovery in a 2,432-second continuation. The launches took 802, 553, 517, and 519 seconds and returned 3, 0, 0, and 0. The uninterrupted cold runtime remains a capacity question. |
+
+Combine now validates upstream producer science before recovery can quarantine
+any prior dataset output. The two tracked combine fixtures now assert sealed
+input and incompatible producer preservation, with selective recombination
+still exercised by changing the bytes of a semantically valid source seal.
+Other failures were resolved by correcting fixtures for sealed inputs, scoped
+lifecycle reuse, bounded I/O retries, authenticated frozen H2H setup, and
+unavailable batch precision. The Task 4B benchmark now calls the standalone
+byte audit for its synthetic graphs. The raw-analysis oracle now replays models
+through the same producer scope used to create them. The guide oracle reconciles
+a nonzero observed discrepancy alongside absent precision and reference values.
+The regression evidence covers scoped cross-revision reuse and incompatibility
+rejection, read-only resume preview, interruption recovery, changed worker
+counts, and resource admission and retries. Phase D's bounded Arrow allowance
+and independently recounted H2H progress evidence carries forward.
+
+The scientific verification also includes revised challenge precedence, the
+5,160-strategy roster and incompatibility gates, hot-dice conservation and
+historical availability, independent aggregation and exact ranks, likelihood
+intervals and power, and report arithmetic. The independently inverted H2H
+witness retains the balanced upper endpoint `0.0299972319`. Phase C's accepted
+historical calculations and [marginal calibration](remediation/phase6c_c2_calibration.md)
+were reused. Production retains sequential official-rank TrueSkill v3, with
+original seat order breaking equal losing scores. Sigma describes model state
+and held-out softmax is heuristic. Marginal interval eligibility is fixed by
+the authenticated shuffle design. Joint diagnostics and two-root replication
+are descriptive. H2H power is conditional on completed support, and its
+family-wise level is nominal.
+
+Fresh standalone byte audits passed for root 11, root 22, and the pair on
+both completed fixtures. The raw-report audit checked 477, 477, and 48
+artifacts and hashed 145,857,809 bytes in 35.73 seconds. The Windows audit
+checked 1,895, 1,895, and 48 artifacts and hashed 241,491,763 bytes in
+122.83 seconds. Each audit matched the invocation records and reported a
+single qualifying producer revision and an unchanged artifact inventory.
+Structural checks passed for all six scopes. The raw fixture uses relative
+checkpoint references and its structural check required the producer's
+working directory. The per-scope lifecycle, invocation and configuration
+hashes are in the independent audit receipts.
+
+The receipts record artifact contract v3, public config and derived/outcome
+schemas v2, tournament method v3, RNG v2 using PCG64DXSM, ingest layout v4,
+all-player batch v3, root stability v3, H2H schedule v2, corrected score
+interval v2, H2H inference operation v4, structure report contract v11, and
+analysis guide schema v1. They also record the resolved resource policies and
+the method versions for each audited publication.
+
+Windows used durable storage on `S:` and scratch on `C:`. It enforced a
+12,288 MiB Job Object ceiling, with an 8,192 MiB scheduler budget and host
+available-memory floor. The resolved layout used up to two workers, one
+native and Arrow thread per process, one in-flight unit per worker, and
+sequential roots and player counts. The highest observed Job commit was
+532.5 MiB and the highest sampled process-tree RSS was 1,181.6 MiB.
+The watchdog restart preserved 4,960 sealed raw files. Authorized resume
+preserved 3,252 root Parquets, warm replay preserved 9,701 files, and report
+repair preserved 3,288 Parquets. The final durable fixture occupied
+164,553,387 bytes. Independent fixtures ran concurrently during part of
+qualification, so these elapsed times reflect that host workload.
+
+Qualification logs, JUnit results, reproduction scripts, and complete audit
+and launcher receipts are retained locally under `data/phase6c-e-20261202/`.
+The bounded fixture trees remain at their auditable paths under
+`S:/f6ce-20261202/`. The original and recovered 106/107 trees matched their
+preflight inventories of relative file names, sizes, and modification times.
+The protected protocol files matched their Phase D bytes.
+
+Phase 7 still needs representative cold and warm timings, physical I/O and
+durable/scratch growth, process-tree RSS and Job commit headroom, numerical
+build and authentication cost, and H2H progress cost under the intended
+Windows topology. Use those measurements to size the workload before the
+interruption/resume dress rehearsal and any later production launch.
+
 ## Phase 6C-D closeout
 
 The cumulative review used `4738b8f1` as the Phase D starting point and
