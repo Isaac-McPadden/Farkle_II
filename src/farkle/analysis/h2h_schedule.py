@@ -23,7 +23,7 @@ from scipy.signal import fftconvolve
 from scipy.stats import binom, nchypergeom_fisher, norm
 from threadpoolctl import threadpool_limits
 
-from farkle.analysis.h2h_authorization import resolve_cap_authorization
+from farkle.analysis.h2h_authorization import H2HAuthorizationRequired, resolve_cap_authorization
 from farkle.config import AppConfig, ArtifactScope
 from farkle.orchestration.profile_metadata import resolved_profile_metadata
 from farkle.protocols import H2H_SEAT1_ADVANTAGE_SCENARIOS
@@ -1766,8 +1766,21 @@ def _execute_blocks(
 
     recorder = current_supervisor_recorder()
     scope = current_supervisor_scope()
-    telemetry_started = time.monotonic()
     source_auth_started = time.perf_counter()
+    operator_wait_seconds = 0.0
+
+    def record_wait(seconds: float) -> None:
+        nonlocal operator_wait_seconds
+        operator_wait_seconds = seconds
+
+    def startup_timings() -> dict[str, float]:
+        return {
+            "operator_wait_seconds": operator_wait_seconds,
+            "source_authentication_seconds": max(
+                0.0, time.perf_counter() - source_auth_started - operator_wait_seconds
+            ),
+        }
+
     if scope is not None:
         scope.update(phase="h2h_source_authentication", state="authenticating")
     if chunk_games < 1:
@@ -1796,7 +1809,20 @@ def _execute_blocks(
             "preserve the existing plan and use an appropriately issued plan"
         )
     _refresh_execution_authorization(cfg, plan, blocked=False)
-    resolve_cap_authorization(cfg, plan, request=True)
+    try:
+        resolve_cap_authorization(cfg, plan, request=True, record_wait=record_wait)
+    except H2HAuthorizationRequired:
+        if recorder is not None and scope is not None:
+            recorder.record_completion_summary(
+                f"{scope.scope}:h2h_execute",
+                stage="h2h_execute",
+                summary={
+                    **startup_timings(),
+                    "h2h_execution_seconds": 0.0,
+                    "completion_status": "blocked_by_cap",
+                },
+            )
+        raise
     _refresh_execution_authorization(cfg, plan, blocked=False)
     validate_artifact_sidecar(
         schedule_path,
@@ -1838,6 +1864,8 @@ def _execute_blocks(
                 f"{scope.scope}:h2h_execute",
                 stage="h2h_execute",
                 summary={
+                    **startup_timings(),
+                    "h2h_execution_seconds": 0.0,
                     "candidate_pairs": total_pairs,
                     "total_blocks": total_blocks,
                     "completed_blocks": total_blocks,
@@ -1853,6 +1881,7 @@ def _execute_blocks(
         output=output,
         block_paths=block_paths,
     ):
+        timings = startup_timings()
         write_stage_done(
             done,
             inputs=[plan_path, schedule_path],
@@ -1871,6 +1900,8 @@ def _execute_blocks(
                 f"{scope.scope}:h2h_execute",
                 stage="h2h_execute",
                 summary={
+                    **timings,
+                    "h2h_execution_seconds": 0.0,
                     "candidate_pairs": total_pairs,
                     "completed_pairs": total_pairs,
                     "total_blocks": total_blocks,
@@ -1944,10 +1975,11 @@ def _execute_blocks(
     worker_attempts: dict[int, int] = {}
     worker_simulation_seconds: dict[int, float] = {}
     scheduler_state: dict[str, object] = {}
-    source_authentication_seconds = time.perf_counter() - source_auth_started
+    timings = startup_timings()
+    execution_started = time.perf_counter()
 
     def progress_payload(**scheduler: object) -> dict[str, object]:
-        elapsed = max(0.0, time.monotonic() - telemetry_started)
+        elapsed = max(0.0, time.perf_counter() - execution_started)
         completed_this_run = max(0, completed_games - completed_games_at_start)
         rate = completed_this_run / elapsed if elapsed > 0 else 0.0
         remaining = max(0, total_planned_games - completed_games)
@@ -2290,6 +2322,7 @@ def _execute_blocks(
 
     completed_records: list[dict[str, Any]] = []
     final_authentication_started = time.perf_counter()
+    h2h_execution_seconds = final_authentication_started - execution_started
     if scope is not None:
         scope.update(phase="h2h_final_validation", state="authenticating")
     for record, path in zip(records, block_paths, strict=True):
@@ -2422,7 +2455,8 @@ def _execute_blocks(
                 ),
                 "block_checkpoint_seconds": block_checkpoint_seconds,
                 "execution_state_seconds": execution_state_seconds,
-                "source_authentication_seconds": source_authentication_seconds,
+                **timings,
+                "h2h_execution_seconds": h2h_execution_seconds,
                 "final_block_authentication_seconds": final_block_authentication_seconds,
                 "aggregate_publication_seconds": aggregate_publication_seconds,
                 "completion_publication_seconds": completion_publication_seconds,

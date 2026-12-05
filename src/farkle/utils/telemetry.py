@@ -173,6 +173,17 @@ def _heartbeat_message(
         context_parts.append(f"scope={execution_scope}")
     parts = [f"Heartbeat: stage={stage}", f"phase={phase}", f"state={state}", *context_parts]
 
+    if state == "waiting_for_operator":
+        wait_seconds = cast(float, active.get("seconds_since_phase_change", 0.0))
+        parts.extend(
+            (
+                f"operator_wait_elapsed={_duration_text(wait_seconds)}",
+                f"run_elapsed={_duration_text(run_elapsed_seconds)}",
+                str(progress.get("operator_reminder") or "Operator input required."),
+            )
+        )
+        return " ".join(parts)
+
     recovering = phase.startswith("simulation_recovery_")
     recovery = progress.get("recovery")
     if recovering and isinstance(recovery, Mapping):
@@ -962,6 +973,7 @@ class SupervisorHeartbeatRecorder:
         primary = max(
             active_payload,
             key=lambda item: (
+                item["state"] == "waiting_for_operator",
                 len(item["progress"]),
                 item["phase"] not in {"action", "working"},
                 item["scope"],

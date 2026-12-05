@@ -19,6 +19,7 @@ from farkle.cli import main as cli
 from farkle.config import AppConfig
 from farkle.utils.artifact_contract import sidecar_path
 from farkle.utils.stage_completion import CompletionState, read_stage_done, stage_done_path
+from farkle.utils.telemetry import SupervisorHeartbeatRecorder, use_supervisor_recorder
 
 
 @pytest.fixture
@@ -418,6 +419,113 @@ def test_noninteractive_does_not_read_stdin(planned, monkeypatch, override, reas
     ):
         execute_oracle(cfg, block_runner=_runner)
     assert error.value.reason == reason
+
+
+@pytest.mark.parametrize(
+    "mode,reason",
+    [
+        ("approve", None),
+        ("decline", "refused"),
+        ("noninteractive", "noninteractive"),
+        ("explicit", None),
+    ],
+)
+def test_authorization_heartbeat_and_disjoint_timings(
+    planned, monkeypatch, caplog, mode, reason
+) -> None:
+    cfg, plan = planned
+    now = 0.0
+    clock = SimpleNamespace(perf_counter=lambda: now)
+    monkeypatch.setattr(consent, "time", clock)
+    monkeypatch.setattr(schedule, "time", clock)
+    recorder = SupervisorHeartbeatRecorder(
+        logging.getLogger("tests.h2h_operator_wait"),
+        run="pair",
+        interval_seconds=45,
+        clock=clock.perf_counter,
+        resource_sampler=lambda: {},
+        autostart=False,
+    )
+    # A populated parent scope must not obscure the actionable child heartbeat.
+    parent = recorder.begin_scope(
+        "pair",
+        run="pair",
+        stage="pair_analysis",
+        phase="working",
+        progress={f"counter_{i}": i for i in range(8)},
+    )
+    scope = recorder.begin_scope("h2h", run="pair", stage="h2h_execute", phase="action")
+    interactive = mode in {"approve", "decline"}
+    monkeypatch.setattr(consent.sys, "stdin", SimpleNamespace(isatty=lambda: interactive))
+
+    def answer(_prompt):
+        nonlocal now
+        assert interactive, "noninteractive execution read stdin"
+        for _ in range(2):
+            now += 45
+            assert recorder.emit_if_due()
+        return "y" if mode == "approve" else "n"
+
+    monkeypatch.setattr("builtins.input", answer)
+
+    def request(*args, **kwargs):
+        nonlocal now
+        if not kwargs.get("request"):
+            return consent.resolve_cap_authorization(*args, **kwargs)
+        now += 2
+        try:
+            return consent.resolve_cap_authorization(*args, **kwargs)
+        finally:
+            assert recorder.emit_if_due(force=True)
+
+    monkeypatch.setattr(schedule, "resolve_cap_authorization", request)
+
+    def run_block(*args):
+        nonlocal now
+        assert reason is None, "unauthorized work"
+        now += 1
+        assert recorder.emit_if_due(force=True)
+        return _runner(*args)
+
+    override = consent.authorization_token(plan) if mode == "explicit" else None
+    with (
+        caplog.at_level(logging.INFO),
+        consent.cap_authorization_policy(interactive=True, override=override),
+        use_supervisor_recorder(recorder, scope),
+    ):
+        if reason:
+            with pytest.raises(consent.H2HAuthorizationRequired) as error:
+                execute_oracle(cfg, block_runner=run_block)
+            assert error.value.reason == reason
+        else:
+            execute_oracle(cfg, block_runner=run_block)
+    summary = recorder.summary()["completed_progress"]["h2h:h2h_execute"]
+    scope.finish(status="blocked_by_cap" if reason else "success")
+    parent.finish(status="blocked_by_cap" if reason else "success")
+    recorder.close()
+
+    heartbeats = [r for r in caplog.records if getattr(r, "telemetry_kind", "") == "heartbeat"]
+    waiting = [r for r in heartbeats if r.__dict__["phase"] == "awaiting_h2h_authorization"]
+    transitions = [r for r in caplog.records if r.getMessage().startswith("Awaiting H2H")]
+    assert len(waiting) == (2 if interactive else 0)
+    assert len(transitions) == int(interactive)
+    for heartbeat, elapsed in zip(waiting, ("45s", "1m30s"), strict=False):
+        assert heartbeat.__dict__["state"] == "waiting_for_operator"
+        message = heartbeat.getMessage()
+        assert "Enter Y" in message and "N to stop" in message
+        assert f"operator_wait_elapsed={elapsed}" in message
+        assert "games=" not in message and "eta=" not in message
+    assert summary["operator_wait_seconds"] == (90 if interactive else 0)
+    assert summary["source_authentication_seconds"] == 2
+    assert summary["h2h_execution_seconds"] == (0 if reason else plan["total_block_count"])
+    if reason:
+        assert not cfg.h2h_block_results_dir().exists()
+    else:
+        assert any(r.__dict__["phase"] == "h2h_execution" for r in heartbeats)
+        approval = json.loads(cfg.h2h_cap_authorization_path().read_bytes())
+        assert approval["authorization_source"] == (
+            "explicit_override" if mode == "explicit" else "interactive"
+        )
 
 
 def test_explicit_override_and_partial_resume_require_independent_consent(

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import sys
+import time
 from collections.abc import Callable, Iterator, Mapping
 from contextvars import ContextVar
 from pathlib import Path
@@ -16,8 +18,10 @@ from farkle.utils.authenticated_contract import (
     AuthenticatedContractError,
     load_authenticated_sidecar,
 )
+from farkle.utils.telemetry import current_supervisor_scope
 
 _POLICY: ContextVar[tuple[bool, str | None]] = ContextVar("h2h_cap_policy", default=(False, None))
+LOGGER = logging.getLogger(__name__)
 PROMPT = "Override the cap for this H2H plan and continue? [Y/N]"
 
 
@@ -151,8 +155,63 @@ def _publish(cfg: AppConfig, plan: Mapping[str, Any], payload: dict[str, Any]) -
     write_json_artifact_atomic(payload, path, sidecar=sidecar)
 
 
+def _read_operator_approval(
+    plan: Mapping[str, Any], instruction: str, record_wait: Callable[[float], None] | None
+) -> None:
+    scope = current_supervisor_scope()
+    reminder = "Enter Y to approve this frozen H2H plan or N to stop in the original terminal."
+    if scope is not None:
+        scope.update(
+            phase="awaiting_h2h_authorization",
+            state="waiting_for_operator",
+            progress={"operator_reminder": reminder},
+        )
+    LOGGER.info(
+        "Awaiting H2H authorization. %s",
+        reminder,
+        extra={
+            "phase": "awaiting_h2h_authorization",
+            "state": "waiting_for_operator",
+            "schedule_hash": plan["schedule_hash"],
+            "maximum_total_attempts": plan["maximum_total_attempts"],
+        },
+    )
+    started = time.perf_counter()
+    try:
+        while True:
+            try:
+                answer = input(PROMPT + " ").strip().lower()
+            except EOFError:
+                raise H2HAuthorizationRequired("eof", instruction) from None
+            except KeyboardInterrupt:
+                raise H2HAuthorizationRequired("interrupted", instruction) from None
+            if answer == "y":
+                return
+            if answer in {"n", ""}:
+                raise H2HAuthorizationRequired("refused" if answer else "blank", instruction)
+            print("Please enter Y or N. Blank input declines.", flush=True)
+    finally:
+        seconds = time.perf_counter() - started
+        if record_wait is not None:
+            record_wait(seconds)
+        if scope is not None:
+            scope.update(
+                phase="h2h_source_authentication",
+                state="authenticating",
+                progress={"operator_reminder": None},
+            )
+        LOGGER.info(
+            "H2H authorization wait ended",
+            extra={"operator_wait_seconds": seconds, "schedule_hash": plan["schedule_hash"]},
+        )
+
+
 def resolve_cap_authorization(
-    cfg: AppConfig, plan: Mapping[str, Any], *, request: bool = False
+    cfg: AppConfig,
+    plan: Mapping[str, Any],
+    *,
+    request: bool = False,
+    record_wait: Callable[[float], None] | None = None,
 ) -> dict[str, Any]:
     """Reuse authenticated consent or obtain it before any more games execute.
 
@@ -231,18 +290,7 @@ def resolve_cap_authorization(
             raise H2HAuthorizationRequired("override_mismatch", instruction)
         source = "explicit_override"
     elif interactive and sys.stdin is not None and sys.stdin.isatty():
-        while True:
-            try:
-                answer = input(PROMPT + " ").strip().lower()
-            except EOFError:
-                raise H2HAuthorizationRequired("eof", instruction) from None
-            except KeyboardInterrupt:
-                raise H2HAuthorizationRequired("interrupted", instruction) from None
-            if answer == "y":
-                break
-            if answer in {"n", ""}:
-                raise H2HAuthorizationRequired("refused" if answer else "blank", instruction)
-            print("Please enter Y or N. Blank input declines.", flush=True)
+        _read_operator_approval(plan, instruction, record_wait)
         source = "interactive"
     else:
         raise H2HAuthorizationRequired("noninteractive", instruction)
